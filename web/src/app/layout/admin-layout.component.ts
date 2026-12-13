@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
 import { LogoComponent } from '../shared/logo.component';
@@ -37,6 +37,7 @@ import { LogoComponent } from '../shared/logo.component';
       <main id="main"><router-outlet /></main>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .shell {
       display: grid;

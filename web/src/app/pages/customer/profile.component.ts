@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { errorMessage, fieldErrors } from '../../core/http-error';
 import { Customer, Notification } from '../../core/models';
@@ -132,6 +132,7 @@ import { matchPassword } from '../public/reset-password.component';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .layout {
       display: grid;

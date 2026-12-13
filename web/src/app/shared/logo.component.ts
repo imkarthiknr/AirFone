@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'app-logo',
@@ -30,6 +30,7 @@ import { Component, input } from '@angular/core';
     </svg>
     <span class="word">Air<b>Fone</b></span>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     :host {
       display: inline-flex;

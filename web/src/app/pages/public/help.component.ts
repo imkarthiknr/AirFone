@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 /** FAQs (the original Help page), with a route into Support. */
@@ -30,6 +30,7 @@ import { RouterLink } from '@angular/router';
       </p>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .faq {
       margin-bottom: 1.5rem;

@@ -1,5 +1,5 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
 import { AdminStats, PLAN_CATEGORIES, Satisfaction } from '../../core/models';
@@ -72,6 +72,7 @@ import { AdminService } from '../../core/services/admin.service';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     a.stat {
       text-decoration: none;

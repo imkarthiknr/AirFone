@@ -1,5 +1,5 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Plan } from '../core/models';
 
@@ -54,6 +54,7 @@ import { Plan } from '../core/models';
       }
     </article>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .plan {
       position: relative;
