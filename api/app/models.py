@@ -14,6 +14,8 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -65,6 +67,10 @@ class Customer(Base):
     pincode: Mapped[str] = mapped_column(String(6))
     connection_type: Mapped[PlanCategory] = mapped_column(_enum(PlanCategory, "plan_category"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Auto-renew: a mock card mandate. Only the brand and last four digits are kept.
+    auto_renew: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    autopay_card_brand: Mapped[str | None] = mapped_column(String(20))
+    autopay_card_last4: Mapped[str | None] = mapped_column(String(4))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     bills: Mapped[list[Bill]] = relationship(
@@ -134,6 +140,10 @@ class Bill(Base):
     amount: Mapped[int] = mapped_column(Integer)
     start_date: Mapped[date] = mapped_column(Date, index=True)
     end_date: Mapped[date] = mapped_column(Date)
+    # True when the background job bought this pack (it then starts when the previous one ends).
+    auto_renewed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Smallest "days left" an expiry reminder has been sent for, so each one goes out once.
+    reminded_days_left: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     customer: Mapped[Customer] = relationship(back_populates="bills")
@@ -186,4 +196,42 @@ class Notification(Base):
     subject: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)
     delivered: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UsageKind(enum.StrEnum):
+    DATA = "data"  # megabytes
+    CALLS = "calls"  # minutes
+    SMS = "sms"  # messages
+
+
+class UsageEvent(Base):
+    """Usage recorded against a pack (data in MB, calls in minutes, SMS as a count).
+
+    A real network would feed these from call-detail records. Here they are seeded for the
+    demo customers, and visitors can add more from the dashboard in demo mode.
+    """
+
+    __tablename__ = "usage_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bill_id: Mapped[int] = mapped_column(ForeignKey("bills.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[UsageKind] = mapped_column(_enum(UsageKind, "usage_kind"))
+    amount: Mapped[int] = mapped_column(Integer)
+    used_on: Mapped[date] = mapped_column(Date, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UsageAlert(Base):
+    """One row per (pack, meter, day, threshold) alert sent, so alerts are never repeated."""
+
+    __tablename__ = "usage_alerts"
+    __table_args__ = (UniqueConstraint("bill_id", "kind", "period", "threshold"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bill_id: Mapped[int] = mapped_column(ForeignKey("bills.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[UsageKind] = mapped_column(_enum(UsageKind, "usage_kind"))
+    # "pack" for whole-pack allowances, or the ISO date for daily ones.
+    period: Mapped[str] = mapped_column(String(10))
+    threshold: Mapped[int] = mapped_column(Integer)  # percent: 80 or 100
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

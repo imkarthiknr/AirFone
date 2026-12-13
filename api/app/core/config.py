@@ -34,6 +34,22 @@ class Settings(BaseSettings):
     smtp_from: str = "AirFone <no-reply@airfone.example>"
 
     seed_demo_data: bool = False
+    # The first admin, created by the seed when no admin exists yet.
+    admin_username: str = "admin"
+    admin_password: str = "admin12345"
+
+    # Public demo (e.g. the hosted copy): shows one-tap demo logins and a "data resets" banner,
+    # protects the seeded demo accounts from lock-out, and lets visitors simulate usage.
+    demo_mode: bool = False
+
+    # Folder with the built Angular app. When set, the API also serves the web app from the
+    # same origin (one container, used for hosting). Empty in development.
+    static_dir: str = ""
+
+    # Background job for auto-renewals and expiry reminders. 0 turns it off (tests do that).
+    jobs_interval_minutes: int = 60
+    # Days before expiry on which reminders go out.
+    reminder_days: list[int] = [3, 1, 0]
 
 
 @lru_cache

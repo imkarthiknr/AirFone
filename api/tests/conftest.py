@@ -1,6 +1,9 @@
 """Fixtures. SQLite in-memory by default; set TEST_DATABASE_URL to run on MySQL."""
 
 import os
+
+os.environ.setdefault("JOBS_INTERVAL_MINUTES", "0")  # no background jobs in tests
+
 from collections.abc import Iterator
 from datetime import date
 

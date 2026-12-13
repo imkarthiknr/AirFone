@@ -5,6 +5,7 @@ import secrets
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import demo
 from app.core.config import get_settings
 from app.core.security import (
     create_reset_token,
@@ -111,6 +112,8 @@ def request_password_reset(db: Session, email: str) -> None:
     customer = get_by_email(db, email)
     if customer is None or not customer.is_active:
         return
+    if demo.is_protected_customer(customer.mobile_no):
+        return  # shared demo accounts keep their password
     token = create_reset_token(customer.id, customer.password_hash)
     link = f"{get_settings().web_base_url}/reset-password?token={token}"
     minutes = get_settings().password_reset_expire_minutes
