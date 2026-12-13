@@ -1,4 +1,4 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import {
   AbstractControl,
   NonNullableFormBuilder,
@@ -28,6 +28,7 @@ export function matchPassword(group: AbstractControl): ValidationErrors | null {
 @Component({
   selector: 'app-reset-password',
   imports: [ReactiveFormsModule, RouterLink, FieldErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="container page">
       <form class="card narrow" [formGroup]="form" (ngSubmit)="submit()" novalidate>

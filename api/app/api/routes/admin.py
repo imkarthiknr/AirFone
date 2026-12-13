@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentAdmin, DbSession
 from app.api.errors import ApiError
+from app.core import demo
 from app.models import Customer, PlanCategory, TicketStatus
 from app.schemas import (
     AdminCustomerUpdate,
@@ -22,12 +23,13 @@ from app.schemas import (
     BillRead,
     CustomerRead,
     FeedbackRead,
+    JobRunResult,
     NotificationRead,
     Page,
     TicketRespond,
 )
 from app.services import admin as svc
-from app.services import billing, customers, support
+from app.services import billing, customers, lifecycle, support
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -63,6 +65,8 @@ def me(admin: CurrentAdmin) -> AdminRead:
 
 @router.put("/me", response_model=AdminRead)
 def update_me(data: AdminProfileUpdate, admin: CurrentAdmin, db: DbSession) -> AdminRead:
+    if demo.demo_mode():
+        raise ApiError(403, "The demo admin's login can't be changed.")
     try:
         return AdminRead.model_validate(svc.update_profile(db, admin, data))
     except svc.WrongPasswordError as exc:
@@ -76,6 +80,18 @@ def update_me(data: AdminProfileUpdate, admin: CurrentAdmin, db: DbSession) -> A
 @router.get("/stats", response_model=AdminStats)
 def stats(_: CurrentAdmin, db: DbSession) -> AdminStats:
     return AdminStats.model_validate(svc.stats(db))
+
+
+@router.post("/jobs/run", response_model=JobRunResult)
+def run_jobs(_: CurrentAdmin, db: DbSession) -> JobRunResult:
+    """Run auto-renewals and expiry reminders now (they also run in the background)."""
+    r = lifecycle.run(db)
+    return JobRunResult(renewed=r.renewed, renewal_failed=r.renewal_failed, reminders=r.reminders)
+
+
+def _guard_demo_customer(customer: Customer) -> None:
+    if demo.is_protected_customer(customer.mobile_no):
+        raise ApiError(403, demo.LOCKED_MESSAGE)
 
 
 # ---------- customers ----------
@@ -116,6 +132,8 @@ def customer_update(
     customer_id: int, data: AdminCustomerUpdate, _: CurrentAdmin, db: DbSession
 ) -> CustomerRead:
     customer = _customer_or_404(db, customer_id)
+    if not data.is_active:
+        _guard_demo_customer(customer)
     return CustomerRead.model_validate(svc.update_customer(db, customer, data))
 
 
@@ -123,13 +141,16 @@ def customer_update(
 def customer_password_reset(customer_id: int, _: CurrentAdmin, db: DbSession) -> dict[str, str]:
     """E-mail the customer a reset link (admins never see or set passwords)."""
     customer = _customer_or_404(db, customer_id)
+    _guard_demo_customer(customer)
     customers.request_password_reset(db, customer.email)
     return {"detail": f"Reset link sent to {customer.email}."}
 
 
 @router.delete("/customers/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
 def customer_delete(customer_id: int, _: CurrentAdmin, db: DbSession) -> None:
-    svc.delete_customer(db, _customer_or_404(db, customer_id))
+    customer = _customer_or_404(db, customer_id)
+    _guard_demo_customer(customer)
+    svc.delete_customer(db, customer)
 
 
 # ---------- tickets ----------

@@ -1,9 +1,10 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
 import { AdminStats, PLAN_CATEGORIES, Satisfaction } from '../../core/models';
 import { AdminService } from '../../core/services/admin.service';
+import { ToastService } from '../../core/services/toast.service';
 
 @Component({
   selector: 'app-admin-dashboard',
@@ -71,8 +72,36 @@ import { AdminService } from '../../core/services/admin.service';
         </section>
       </div>
     }
+    <section class="card jobs" aria-labelledby="jobs-h">
+      <div>
+        <h2 id="jobs-h">Renewals and reminders</h2>
+        <p class="muted small">
+          These run every hour: packs with auto-renew are renewed the day before they end, and
+          customers are reminded 3 days and 1 day before, and on the day.
+        </p>
+      </div>
+      <button type="button" class="btn secondary" [disabled]="running()" (click)="runJobs()">
+        {{ running() ? 'Running…' : 'Run now' }}
+      </button>
+    </section>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
+    .jobs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .jobs h2 {
+      margin: 0 0 0.25rem;
+    }
+    .jobs p {
+      margin: 0;
+      max-width: 40rem;
+    }
     a.stat {
       text-decoration: none;
       color: inherit;
@@ -122,6 +151,8 @@ export class AdminDashboardComponent {
   private readonly admin = inject(AdminService);
   protected readonly stats = signal<AdminStats | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly running = signal(false);
+  private readonly toast = inject(ToastService);
   protected readonly categories = PLAN_CATEGORIES;
   protected readonly feedbackKinds: { key: Satisfaction; label: string; emoji: string }[] = [
     { key: 'excellent', label: 'Excellent', emoji: '🤩' },
@@ -140,6 +171,26 @@ export class AdminDashboardComponent {
     this.admin.stats().subscribe({
       next: (s) => this.stats.set(s),
       error: (err) => this.error.set(errorMessage(err)),
+    });
+  }
+
+  protected runJobs(): void {
+    this.running.set(true);
+    this.admin.runJobs().subscribe({
+      next: (r) => {
+        this.running.set(false);
+        const parts = [
+          `${r.renewed} renewed`,
+          `${r.reminders} reminder${r.reminders === 1 ? '' : 's'} sent`,
+        ];
+        if (r.renewal_failed) parts.push(`${r.renewal_failed} could not renew`);
+        this.toast.show(parts.join(', ') + '. See the Outbox for the messages.', 'info');
+        this.ngOnInit();
+      },
+      error: (err) => {
+        this.running.set(false);
+        this.toast.show(errorMessage(err), 'error');
+      },
     });
   }
 

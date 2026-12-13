@@ -1,12 +1,13 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
+import { DemoBannerComponent } from '../shared/demo-banner.component';
 import { LogoComponent } from '../shared/logo.component';
 
 /** Header + footer for public and customer pages. */
 @Component({
   selector: 'app-public-layout',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LogoComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LogoComponent, DemoBannerComponent],
   template: `
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
@@ -41,6 +42,7 @@ import { LogoComponent } from '../shared/logo.component';
           }
         </nav>
       </div>
+      <app-demo-banner />
     </header>
     <main id="main" tabindex="-1"><router-outlet /></main>
     <footer class="site-footer">
@@ -63,6 +65,7 @@ import { LogoComponent } from '../shared/logo.component';
       </div>
     </footer>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .skip {
       position: absolute;

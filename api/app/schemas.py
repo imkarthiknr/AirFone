@@ -4,11 +4,20 @@ import re
 from datetime import date, datetime
 from typing import Generic, TypeVar
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.core.security import MAX_PASSWORD_BYTES
 from app.core.validators import normalise_aadhaar
-from app.models import PlanCategory, Satisfaction, TicketStatus
+from app.models import PlanCategory, Satisfaction, TicketStatus, UsageKind
+from app.services.recommend import metrics as plan_metrics
 
 MOBILE_PATTERN = r"^[6-9]\d{9}$"
 
@@ -135,6 +144,9 @@ class CustomerRead(ORM):
     pincode: str
     connection_type: PlanCategory
     is_active: bool
+    auto_renew: bool = False
+    autopay_card_brand: str | None = None
+    autopay_card_last4: str | None = None
     created_at: datetime
 
     @model_validator(mode="before")
@@ -176,6 +188,24 @@ class PlanRead(ORM):
     post_fup_speed: str | None
     is_popular: bool
 
+    # Comparison figures, derived from the benefit text (see services/allowances.py).
+    @computed_field
+    @property
+    def cost_per_day(self) -> float:
+        return round(plan_metrics(self).cost_per_day, 2)
+
+    @computed_field
+    @property
+    def data_gb_per_day(self) -> float | None:
+        mb = plan_metrics(self).data_mb_per_day
+        return None if mb is None else round(mb / 1024, 2)
+
+    @computed_field
+    @property
+    def data_gb_total(self) -> float | None:
+        mb = plan_metrics(self).data_mb_total
+        return None if mb is None else round(mb / 1024, 1)
+
 
 # ---------- recharge / bills ----------
 
@@ -199,6 +229,12 @@ class CardDetails(BaseModel):
 class RechargeRequest(BaseModel):
     plan_id: int
     card: CardDetails
+    # Keep this card's brand and last four digits on file and renew the pack automatically.
+    auto_renew: bool = False
+
+
+class AutoRenewUpdate(BaseModel):
+    enabled: bool
 
 
 class PaymentRead(ORM):
@@ -218,6 +254,7 @@ class BillRead(ORM):
     amount: int
     start_date: date
     end_date: date
+    auto_renewed: bool = False
     created_at: datetime
     payment: PaymentRead | None = None
 
@@ -225,10 +262,64 @@ class BillRead(ORM):
 class AccountSummary(BaseModel):
     customer: CustomerRead
     active_bill: BillRead | None
+    queued_bill: BillRead | None = None
     days_left: int | None
     total_spent: int
     recharge_count: int
     open_tickets: int
+
+
+# ---------- usage & recommendations ----------
+
+
+class MeterRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: UsageKind
+    label: str
+    unit: str
+    period: str = Field(description='"today" for daily allowances, "pack" otherwise')
+    used: int
+    limit: int | None = Field(description="None when unlimited")
+    percent: int | None
+    pack_used: int
+
+
+class UsageRead(BaseModel):
+    bill: BillRead | None
+    meters: list[MeterRead]
+    can_simulate: bool
+
+
+class UsageCreate(BaseModel):
+    kind: UsageKind
+    amount: int = Field(ge=1, description="MB for data, minutes for calls, count for SMS")
+
+
+class UsageRecorded(UsageRead):
+    alerts: list[str]
+
+
+class NeedRead(BaseModel):
+    data_gb_per_day: float
+    call_min_per_day: float
+    sms_per_day: float
+
+
+class RecommendationRead(BaseModel):
+    plan: PlanRead
+    fits: bool
+    reasons: list[str]
+    monthly_cost: int
+    alternatives: list[PlanRead]
+    need: NeedRead
+
+
+class MyRecommendation(BaseModel):
+    days_of_history: int
+    recommendation: RecommendationRead | None
+    current_plan_name: str | None = None
+    current_monthly_cost: int | None = None
 
 
 # ---------- support / feedback ----------
@@ -333,6 +424,31 @@ class BillingReport(BaseModel):
     rows: list[BillingReportRow]
     total_amount: int
     count: int
+
+
+class JobRunResult(BaseModel):
+    renewed: int
+    renewal_failed: int
+    reminders: int
+
+
+class DemoAccount(BaseModel):
+    label: str
+    mobile_no: str
+    password: str
+    connection_type: PlanCategory
+
+
+class DemoAdmin(BaseModel):
+    username: str
+    password: str
+
+
+class MetaRead(BaseModel):
+    version: str
+    demo_mode: bool
+    demo_accounts: list[DemoAccount] = []
+    demo_admin: DemoAdmin | None = None
 
 
 class AdminStats(BaseModel):

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
@@ -9,6 +9,7 @@ import { FieldErrorComponent } from '../../shared/field-error.component';
 @Component({
   selector: 'app-forgot-password',
   imports: [ReactiveFormsModule, RouterLink, FieldErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="container page">
       <form class="card narrow" [formGroup]="form" (ngSubmit)="submit()" novalidate>

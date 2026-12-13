@@ -1,5 +1,5 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, input } from '@angular/core';
+import { Component, input, output, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Plan } from '../core/models';
 
@@ -52,8 +52,20 @@ import { Plan } from '../core/models';
       @if (showAction()) {
         <a class="btn block" [routerLink]="['/recharge', plan().id]">Recharge</a>
       }
+      @if (comparable()) {
+        <label class="compare">
+          <input
+            type="checkbox"
+            [checked]="compared()"
+            [disabled]="compareDisabled() && !compared()"
+            (change)="compareChange.emit($any($event.target).checked)"
+          />
+          Compare
+        </label>
+      }
     </article>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .plan {
       position: relative;
@@ -115,11 +127,27 @@ import { Plan } from '../core/models';
       font-weight: 600;
       text-align: right;
     }
+    .compare {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      margin-top: -0.3rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
   `,
 })
 export class PlanCardComponent {
   readonly plan = input.required<Plan>();
   readonly showAction = input(true);
+  /** Shows a "Compare" checkbox under the card. */
+  readonly comparable = input(false);
+  readonly compared = input(false);
+  /** Set when the comparison is full, so more plans can't be ticked. */
+  readonly compareDisabled = input(false);
+  readonly compareChange = output<boolean>();
 
   protected validity(): string {
     const d = this.plan().validity_days;

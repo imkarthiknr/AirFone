@@ -1,13 +1,17 @@
 # AirFone: Telecom Self-Service Portal
 
 [![CI](https://github.com/imkarthiknr/AirFone/actions/workflows/ci.yml/badge.svg)](https://github.com/imkarthiknr/AirFone/actions/workflows/ci.yml)
-![Angular](https://img.shields.io/badge/Angular-21-dd0031?logo=angular&logoColor=white)
+![Angular](https://img.shields.io/badge/Angular-22-dd0031?logo=angular&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.142-009688?logo=fastapi&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.4-4479a1?logo=mysql&logoColor=white)
 ![Tested](https://img.shields.io/badge/tests-pytest%20·%20Vitest%20·%20Playwright-6e9f18)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 AirFone is a fictional mobile network operator. This repository is its **customer portal and admin console**. Customers get a mobile number, recharge prepaid, postpaid or broadband plans, see their bills and raise complaints. Admins manage customers, answer complaints and generate billing reports.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/imkarthiknr/AirFone)
+
+**Live demo:** not deployed yet. The button above hosts a copy on Render's free plan. One-tap demo logins are on the login page, payments are simulated, and the data resets whenever the server restarts. A free server sleeps after 15 minutes without visits, so the first page can take about a minute to load.
 
 It began as our **Team-4 final project in August 2020** (Angular 10, two Flask services, MySQL). In 2026 it was rebuilt to feature parity with a modern, secure and tested stack. See [What changed from 2020](#what-changed-from-2020) and the [CHANGELOG](CHANGELOG.md).
 
@@ -27,6 +31,9 @@ More screenshots are in [docs/screenshots](docs/screenshots).
 - **Login** by mobile number. **Forgot password** sends a one-time reset link that expires after 30 minutes.
 - **Recharge** through a mock card gateway (Luhn check, expiry and CVV rules, test cards for approve and decline). Plans must match the connection type.
 - **Dashboard** with the current pack, days left, total spent and open complaints. **Bill history** has printable invoices.
+- **Usage meters** for data, calls and SMS against the current pack, with an SMS and e-mail at 80% and 100% of each allowance.
+- **Best plan for you:** the cheapest plan that covers your last 30 days of usage, and what it would save. **Find my plan** answers the same question for anyone from a few sliders, and up to three plans can be **compared** side by side.
+- **Auto-renew** with the card from your last recharge (only its brand and last four digits are kept), plus **expiry reminders** 3 days and 1 day before a pack ends, and on the day.
 - **Support:** raise complaints, see the assigned agent and read admin replies. **Feedback** with a satisfaction rating.
 - **Profile:** edit details, change password, and read the inbox of e-mails and SMS sent to you.
 
@@ -36,19 +43,24 @@ More screenshots are in [docs/screenshots](docs/screenshots).
 - **Complaints:** filter open or resolved, reply by e-mail and resolve in one step.
 - **Bill generation:** bills by date range and type, with totals and CSV export.
 - **Feedback** list, **outbox** of every e-mail and SMS sent, and an **admin profile** page.
+- **Renewals and reminders** run every hour, and an admin can run them on demand.
+
+**Public demo mode** (`DEMO_MODE=true`) adds one-tap demo logins, a "simulate usage" panel to watch the meters and alerts move, and a banner explaining that data resets. The demo accounts can't be locked out or deleted.
 
 ## Architecture
 
 ```
  Browser ──▶ web (nginx) ── /api/* ──▶ api (FastAPI) ──▶ MySQL 8
-             Angular 21 SPA            routes → services → SQLAlchemy 2
+             Angular 22 SPA            routes → services → SQLAlchemy 2
                                        │
                                        └─▶ notifications outbox ──(optional SMTP)──▶ e-mail
 ```
 
+For hosting, the root `Dockerfile` builds one container where FastAPI also serves the built web app, with SQLite. `render.yaml` deploys it to Render; see [Hosting on Render](DEVELOPMENT.md#hosting-on-render).
+
 | Layer | Tech | Notes |
 | --- | --- | --- |
-| **web/** | Angular 21 (standalone, signals, zoneless), RxJS, reactive forms | Lazy routes, JWT interceptor, customer/admin route guards, accessible forms |
+| **web/** | Angular 22 (standalone, signals, zoneless), RxJS, reactive forms | Lazy routes, JWT interceptor, customer/admin route guards, accessible forms |
 | **api/** | FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, bcrypt, PyJWT | One service with separate customer and admin roles. It replaces the original two Flask apps on ports 4003 and 4004 |
 | **db** | MySQL 8.4 (Docker), SQLite (local dev and tests) | Schema managed by migrations. Plans seeded from the original 2020 catalogue |
 
@@ -88,8 +100,8 @@ npm run dev          # API on :8000, web on :4200 (proxied)
 AirFone/
 ├── api/                     FastAPI service
 │   ├── app/
-│   │   ├── api/routes/      auth, plans, me (customer), feedback, admin
-│   │   ├── services/        customers, billing, payments (mock), support, admin, notifications
+│   │   ├── api/routes/      auth, meta, plans, me (customer), feedback, admin
+│   │   ├── services/        customers, billing, payments (mock), usage, recommend, lifecycle, support, admin, notifications
 │   │   ├── core/            settings, security (bcrypt/JWT), validators (Verhoeff, Luhn)
 │   │   ├── models.py        SQLAlchemy models
 │   │   ├── schemas.py       Pydantic request/response models
@@ -106,6 +118,8 @@ AirFone/
 ├── docs/
 │   ├── project/             original 2020 documentation, slides, test cases, demo video
 │   └── screenshots/
+├── Dockerfile               one-container image for hosting (API + web, SQLite)
+├── render.yaml              Render Blueprint
 ├── docker-compose.yml
 └── DEVELOPMENT.md
 ```
@@ -114,17 +128,17 @@ AirFone/
 
 | Suite | Command | Count |
 | --- | --- | --- |
-| API (pytest, SQLite; also run on MySQL in CI) | `cd api && uv run pytest` | 41 |
-| Web unit (Vitest) | `cd web && npm test` | 20 |
-| End-to-end (Playwright, real API + web) | `cd web && npm run e2e` | 4 journeys |
+| API (pytest, SQLite; also run on MySQL in CI) | `cd api && uv run pytest` | 56 |
+| Web unit (Vitest) | `cd web && npm test` | 28 |
+| End-to-end (Playwright, real API + web) | `cd web && npm run e2e` | 5 journeys |
 
-CI also checks migrations against MySQL and builds the Docker stack, then smoke-tests it through nginx.
+CI also checks migrations against MySQL, builds the Docker Compose stack and smoke-tests it through nginx, and builds and smoke-tests the one-container image that Render runs.
 
 ## What changed from 2020
 
 | 2020 | 2026 |
 | --- | --- |
-| Angular 10, NgModules, `alert()` popups, hard-coded `127.0.0.1:4003/4004` URLs | Angular 21 standalone and signals, inline validation, relative `/api` behind a proxy |
+| Angular 10, NgModules, `alert()` popups, hard-coded `127.0.0.1:4003/4004` URLs | Angular 22 standalone and signals, inline validation, relative `/api` behind a proxy |
 | Two Flask apps, SQL built by string concatenation (SQL injection) | One FastAPI service, ORM with parameterised queries |
 | Plain-text passwords. "Forgot password" e-mailed the password | bcrypt hashes. One-time, expiring reset links |
 | An unauthenticated endpoint returned every admin's username and password. No route or API access control | JWT auth on every customer and admin endpoint, separate roles, and route guards in the UI |

@@ -1,12 +1,13 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
+import { DemoBannerComponent } from '../shared/demo-banner.component';
 import { LogoComponent } from '../shared/logo.component';
 
 /** Sidebar layout for the admin console (the original admin-menu + admin-header). */
 @Component({
   selector: 'app-admin-layout',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LogoComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LogoComponent, DemoBannerComponent],
   template: `
     <div class="shell">
       <aside>
@@ -34,9 +35,10 @@ import { LogoComponent } from '../shared/logo.component';
           <button type="button" class="btn ghost small" (click)="auth.logout()">Log out</button>
         </div>
       </aside>
-      <main id="main"><router-outlet /></main>
+      <main id="main"><app-demo-banner /><router-outlet /></main>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .shell {
       display: grid;

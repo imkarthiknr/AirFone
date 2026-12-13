@@ -106,6 +106,7 @@ describe('RechargeComponent', () => {
         exp_year: new Date().getFullYear() + 1,
         cvv: '123',
       },
+      auto_renew: false,
     });
     req.flush(
       { detail: 'Payment declined by the bank. Try another card.' },
@@ -122,5 +123,18 @@ describe('RechargeComponent', () => {
     http.expectOne('/api/v1/me/recharges').flush({ id: 55 });
     await settle();
     expect(TestBed.inject(Router).url).toBe('/recharge/success/55');
+  });
+
+  it('asks for auto-renew when the box is ticked', async () => {
+    await load();
+    await fillCard('4242 4242 4242 4242');
+    const box = el().querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    box.click();
+    await settle();
+    el().querySelector('form')!.dispatchEvent(new Event('submit'));
+    const req = http.expectOne('/api/v1/me/recharges');
+    expect(req.request.body.auto_renew).toBe(true);
+    req.flush({ id: 56 });
+    await settle();
   });
 });

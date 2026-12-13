@@ -1,9 +1,10 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { safeReturnUrl } from '../../core/auth/guards';
 import { errorMessage } from '../../core/http-error';
+import { MetaService } from '../../core/services/meta.service';
 import { FieldErrorComponent } from '../../shared/field-error.component';
 import { LogoComponent } from '../../shared/logo.component';
 
@@ -34,10 +35,21 @@ import { LogoComponent } from '../../shared/logo.component';
           <p class="alert error" role="alert">{{ e }}</p>
         }
         <button type="submit" class="btn block" [disabled]="busy()">Log in</button>
+        @if (demoAdmin(); as d) {
+          <button
+            type="button"
+            class="btn secondary block demo"
+            [disabled]="busy()"
+            (click)="tryDemo(d.username, d.password)"
+          >
+            Try the demo admin
+          </button>
+        }
         <p class="small"><a routerLink="/login">Customer login →</a></p>
       </form>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .wrap {
       min-height: 100vh;
@@ -48,6 +60,9 @@ import { LogoComponent } from '../../shared/logo.component';
     }
     .card {
       width: 100%;
+    }
+    .demo {
+      margin-top: 0.6rem;
     }
     .brand {
       display: inline-block;
@@ -60,12 +75,19 @@ export class AdminLoginComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   readonly returnUrl = input<string | undefined>(undefined);
+  private readonly meta = inject(MetaService);
+  protected readonly demoAdmin = computed(() => this.meta.meta()?.demo_admin ?? null);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly form = inject(NonNullableFormBuilder).group({
     username: ['', Validators.required],
     password: ['', Validators.required],
   });
+
+  protected tryDemo(username: string, password: string): void {
+    this.form.setValue({ username, password });
+    this.submit();
+  }
 
   protected submit(): void {
     if (this.form.invalid) {

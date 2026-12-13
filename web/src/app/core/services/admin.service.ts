@@ -9,6 +9,7 @@ import {
   BillingReport,
   Customer,
   Feedback,
+  JobRunResult,
   Notification,
   Page,
   PlanCategory,
@@ -38,6 +39,11 @@ export class AdminService {
     new_password: string | null;
   }): Observable<{ id: number; username: string }> {
     return this.http.put<{ id: number; username: string }>(`${this.base}/me`, data);
+  }
+
+  /** Run auto-renewals and expiry reminders now instead of waiting for the hourly run. */
+  runJobs(): Observable<JobRunResult> {
+    return this.http.post<JobRunResult>(`${this.base}/jobs/run`, {});
   }
 
   stats(): Observable<AdminStats> {

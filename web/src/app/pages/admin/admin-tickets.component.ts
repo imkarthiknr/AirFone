@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
 import { AdminTicket, Page } from '../../core/models';
@@ -91,6 +91,7 @@ import { AdminService } from '../../core/services/admin.service';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .page-head .tabs {
       margin: 0;
@@ -196,6 +197,7 @@ export class AdminTicketsComponent {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     dl {
       display: grid;

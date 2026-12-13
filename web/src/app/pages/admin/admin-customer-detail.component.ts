@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
@@ -131,6 +131,7 @@ import { FieldErrorComponent } from '../../shared/field-error.component';
       <p class="muted">Loading…</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     dl {
       display: grid;

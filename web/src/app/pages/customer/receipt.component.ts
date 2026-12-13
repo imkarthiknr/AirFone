@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
 import { Bill } from '../../core/models';
@@ -61,6 +61,7 @@ import { AccountService } from '../../core/services/account.service';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .invoice {
       text-align: center;

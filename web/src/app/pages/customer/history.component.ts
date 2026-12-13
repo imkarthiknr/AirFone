@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
 import { Bill } from '../../core/models';
@@ -9,6 +9,7 @@ import { AccountService } from '../../core/services/account.service';
 @Component({
   selector: 'app-history',
   imports: [RouterLink, CurrencyPipe, DatePipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="container page">
       <div class="page-head">

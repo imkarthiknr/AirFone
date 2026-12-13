@@ -1,5 +1,5 @@
 import { DatePipe, TitleCasePipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { errorMessage } from '../../core/http-error';
 import { Feedback, Notification, Page } from '../../core/models';
 import { AdminService } from '../../core/services/admin.service';
@@ -44,6 +44,7 @@ const EMOJI: Record<string, string> = { excellent: '🤩', good: '😀', average
       }
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .between {
       justify-content: space-between;
@@ -143,6 +144,7 @@ export class AdminFeedbackComponent {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     summary {
       cursor: pointer;

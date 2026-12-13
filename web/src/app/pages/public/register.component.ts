@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { errorMessage, fieldErrors } from '../../core/http-error';
@@ -193,6 +193,7 @@ import { aadhaarValidator, digitsOnly, minAge, strongPassword } from '../../shar
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .types {
       display: flex;

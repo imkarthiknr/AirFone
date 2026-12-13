@@ -1,5 +1,5 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -126,6 +126,13 @@ import { cardBrand, cardNumberValidator, digitsOnly, notExpired } from '../../sh
                 <app-field-error [control]="form.controls.cvv" patternMessage="3 or 4 digits." />
               </div>
             </div>
+            <label class="renew">
+              <input type="checkbox" formControlName="auto_renew" />
+              <span>
+                Renew automatically with this card the day before the pack ends. You can turn this
+                off any time from your dashboard.
+              </span>
+            </label>
             @if (form.hasError('expired') && form.controls.exp_year.touched) {
               <p class="field-error" role="alert">This card has expired.</p>
             }
@@ -149,6 +156,7 @@ import { cardBrand, cardNumberValidator, digitsOnly, notExpired } from '../../sh
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .layout {
       display: grid;
@@ -179,6 +187,17 @@ import { cardBrand, cardNumberValidator, digitsOnly, notExpired } from '../../sh
       padding-top: 0.75rem;
       border-top: 1px solid var(--border);
       font-size: 1.2rem;
+    }
+    .renew {
+      display: flex;
+      gap: 0.6rem;
+      align-items: start;
+      margin: 0.25rem 0 1rem;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    .renew input {
+      margin-top: 0.2rem;
     }
     .secure {
       text-align: center;
@@ -253,6 +272,7 @@ export class RechargeComponent {
       exp_month: ['', Validators.required],
       exp_year: ['', Validators.required],
       cvv: ['', [Validators.required, Validators.pattern(/^\d{3,4}$/)]],
+      auto_renew: [false],
     },
     { validators: notExpired },
   );
@@ -274,13 +294,17 @@ export class RechargeComponent {
     this.paying.set(true);
     this.error.set(null);
     this.accountService
-      .recharge(this.plan()!.id, {
-        cardholder_name: v.cardholder_name,
-        number: digitsOnly(v.number),
-        exp_month: Number(v.exp_month),
-        exp_year: Number(v.exp_year),
-        cvv: v.cvv,
-      })
+      .recharge(
+        this.plan()!.id,
+        {
+          cardholder_name: v.cardholder_name,
+          number: digitsOnly(v.number),
+          exp_month: Number(v.exp_month),
+          exp_year: Number(v.exp_year),
+          cvv: v.cvv,
+        },
+        v.auto_renew,
+      )
       .subscribe({
         next: (bill) => {
           this.toast.show('Recharge successful! A receipt was sent by e-mail and SMS.');

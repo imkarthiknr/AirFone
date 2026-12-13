@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.1.0 - Unreleased
+
+Hosting and four customer features.
+
+### Added
+
+- Hosting: a root `Dockerfile` that runs the API and the built web app in one container with SQLite, and a `render.yaml` Blueprint with a Deploy to Render button. CI builds and smoke-tests this image.
+- Demo mode (`DEMO_MODE`): one-tap demo logins for three customers and the admin, a banner explaining that data resets and payments are simulated, and protection for the demo accounts (no password changes, deletion or deactivation, and a locked admin profile).
+- Usage meters for data, calls and SMS on the dashboard, with SMS and e-mail alerts at 80% and 100% of each allowance. In demo mode, customers can add simulated usage.
+- Plan advice: "Best plan for you" on the dashboard from the last 30 days of usage, a "Find my plan" finder on the plans page, and side-by-side comparison of up to three plans. Plans now include cost per day and data per day.
+- Auto-renew with the card from the last recharge (brand and last four digits only), queued to start when the current pack ends, and expiry reminders 3 days and 1 day before and on the day. Both run hourly, and admins can run them on demand.
+
+### Changed
+
+- Angular 21 → 22, TypeScript 6.
+- `active_bill` only counts packs that have started, so a queued renewal shows as "Next".
+- Reset links use Render's external URL when `WEB_BASE_URL` isn't set.
+
 ## [2.0.0] - 2026-10-06
 
 A complete rebuild of the 2020 Team-4 project, with feature parity and a modern, secure, tested stack.

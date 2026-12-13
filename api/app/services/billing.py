@@ -16,6 +16,10 @@ class PlanNotAvailableError(Exception):
     pass
 
 
+class NoMandateError(Exception):
+    """Auto-renew needs a card from a recharge with "renew automatically" ticked."""
+
+
 class WrongConnectionTypeError(Exception):
     def __init__(self, connection: PlanCategory, plan: PlanCategory) -> None:
         super().__init__(f"{connection.value} customers cannot buy {plan.value} plans")
@@ -46,7 +50,14 @@ def describe_benefits(plan: Plan) -> str:
     return ", ".join(parts)
 
 
-def recharge(db: Session, customer: Customer, plan_id: int, card: CardDetails) -> Bill:
+def recharge(
+    db: Session,
+    customer: Customer,
+    plan_id: int,
+    card: CardDetails,
+    *,
+    auto_renew: bool = False,
+) -> Bill:
     plan = get_plan(db, plan_id)
     if plan is None:
         raise PlanNotAvailableError
@@ -68,6 +79,11 @@ def recharge(db: Session, customer: Customer, plan_id: int, card: CardDetails) -
         end_date=today + timedelta(days=plan.validity_days),
     )
     db.add(bill)
+    if auto_renew:
+        # A mock mandate: like the payment itself, only the brand and last four digits are kept.
+        customer.auto_renew = True
+        customer.autopay_card_brand = payment.card_brand
+        customer.autopay_card_last4 = payment.card_last4
     db.commit()
     db.refresh(bill)
     notify(
@@ -99,14 +115,52 @@ def get_bill_for(db: Session, customer: Customer, bill_id: int) -> Bill | None:
     return bill if bill and bill.customer_id == customer.id else None
 
 
-def active_bill(db: Session, customer: Customer) -> Bill | None:
+def active_bill(db: Session, customer: Customer, today: date | None = None) -> Bill | None:
+    """The pack in use today (a renewal queued to start later doesn't count yet)."""
+    today = today or date.today()
     stmt = (
         select(Bill)
-        .where(Bill.customer_id == customer.id, Bill.end_date >= date.today())
-        .order_by(Bill.end_date.desc())
+        .where(
+            Bill.customer_id == customer.id,
+            Bill.start_date <= today,
+            Bill.end_date >= today,
+        )
+        .order_by(Bill.end_date.desc(), Bill.id.desc())
         .limit(1)
     )
     return db.scalar(stmt)
+
+
+def queued_bill(db: Session, customer: Customer, today: date | None = None) -> Bill | None:
+    """A pack that starts after today (bought by auto-renew), if any."""
+    today = today or date.today()
+    stmt = (
+        select(Bill)
+        .where(Bill.customer_id == customer.id, Bill.start_date > today)
+        .order_by(Bill.start_date)
+        .limit(1)
+    )
+    return db.scalar(stmt)
+
+
+def latest_bill(db: Session, customer: Customer) -> Bill | None:
+    stmt = (
+        select(Bill)
+        .where(Bill.customer_id == customer.id)
+        .order_by(Bill.end_date.desc(), Bill.id.desc())
+        .limit(1)
+    )
+    return db.scalar(stmt)
+
+
+def set_auto_renew(db: Session, customer: Customer, enabled: bool) -> Customer:
+    """Turn auto-renew off, or back on when a card from an earlier recharge is on file."""
+    if enabled and not customer.autopay_card_last4:
+        raise NoMandateError
+    customer.auto_renew = enabled
+    db.commit()
+    db.refresh(customer)
+    return customer
 
 
 def account_summary(db: Session, customer: Customer) -> dict:
@@ -124,6 +178,7 @@ def account_summary(db: Session, customer: Customer) -> dict:
     return {
         "customer": customer,
         "active_bill": current,
+        "queued_bill": queued_bill(db, customer),
         "days_left": (current.end_date - date.today()).days if current else None,
         "total_spent": int(spent),
         "recharge_count": int(count),

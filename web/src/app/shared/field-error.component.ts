@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { AbstractControl, ValidationErrors } from '@angular/forms';
 
 const MESSAGES: Record<string, (e: any) => string> = {
@@ -30,6 +30,7 @@ export function describeErrors(errors: ValidationErrors, patternMessage: string)
  */
 @Component({
   selector: 'app-field-error',
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `@if (message; as m) {
     <p class="field-error" [attr.id]="id()" role="alert">{{ m }}</p>
   }`,

@@ -1,8 +1,9 @@
 """Settings from environment variables / `.env`. No secrets live in code."""
 
+import os
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,7 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     project_title: str = "AirFone API"
-    project_version: str = "2.0.0"
+    project_version: str = "2.1.0"
 
     # SQLite by default (zero setup); MySQL in Docker: mysql+pymysql://user:pass@db:3306/airfone
     database_url: str = "sqlite:///./airfone.db"
@@ -34,6 +35,30 @@ class Settings(BaseSettings):
     smtp_from: str = "AirFone <no-reply@airfone.example>"
 
     seed_demo_data: bool = False
+    # The first admin, created by the seed when no admin exists yet.
+    admin_username: str = "admin"
+    admin_password: str = "admin12345"
+
+    # Public demo (e.g. the hosted copy): shows one-tap demo logins and a "data resets" banner,
+    # protects the seeded demo accounts from lock-out, and lets visitors simulate usage.
+    demo_mode: bool = False
+
+    # Folder with the built Angular app. When set, the API also serves the web app from the
+    # same origin (one container, used for hosting). Empty in development.
+    static_dir: str = ""
+
+    # Background job for auto-renewals and expiry reminders. 0 turns it off (tests do that).
+    jobs_interval_minutes: int = 60
+    # Days before expiry on which reminders go out.
+    reminder_days: list[int] = [3, 1, 0]
+
+    @model_validator(mode="after")
+    def _hosted_url(self) -> "Settings":
+        # Render sets RENDER_EXTERNAL_URL; use it for links unless WEB_BASE_URL is given.
+        hosted = os.environ.get("RENDER_EXTERNAL_URL")
+        if hosted and "WEB_BASE_URL" not in os.environ:
+            self.web_base_url = hosted.rstrip("/")
+        return self
 
 
 @lru_cache

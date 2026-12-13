@@ -115,6 +115,8 @@ test('admin: dashboard, customer search/update and billing report', async ({ pag
   await page.getByLabel('Password').fill('admin12345');
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByText('Customers by connection')).toBeVisible();
+  await page.getByRole('button', { name: 'Run now' }).click();
+  await expect(page.locator('.toast')).toContainText('renewed');
 
   await page
     .getByRole('navigation', { name: 'Admin' })
@@ -137,6 +139,39 @@ test('admin: dashboard, customer search/update and billing report', async ({ pag
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download CSV' }).click();
   expect((await download).suggestedFilename()).toMatch(/^airfone-bills-.*\.csv$/);
+});
+
+test('customer: usage meters, best plan, auto-renew and plan compare', async ({ page }) => {
+  // Rohan's postpaid pack ends tomorrow with auto-renew on, so the start-up run queued the next one.
+  await page.goto('/login');
+  await page.getByLabel('Mobile number').fill('9000000002');
+  await page.getByLabel('Password').fill('airfone123');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByRole('heading', { name: 'Usage' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Data used' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Best plan for you' })).toBeVisible();
+  await expect(page.getByText(/Based on \d+ days of your usage/)).toBeVisible();
+  await expect(page.getByText(/Next: Postpaid 400/)).toBeVisible();
+  const renew = page.getByRole('checkbox', { name: /Renew my pack/ });
+  await expect(renew).toBeChecked();
+  await renew.uncheck();
+  await expect(page.locator('.toast')).toContainText('Auto-renew is off');
+  await page.reload();
+  await expect(page.getByRole('checkbox', { name: /Renew my pack/ })).not.toBeChecked();
+
+  await page.goto('/plans/postpaid');
+  const cards = page.locator('app-plan-card');
+  await cards.nth(0).getByLabel('Compare').check();
+  await cards.nth(1).getByLabel('Compare').check();
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compare plans' });
+  await expect(dialog.getByRole('row', { name: /Cost per day/ })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Find my plan' }).click();
+  await page.getByRole('button', { name: 'Show my plan' }).click();
+  await expect(page.getByRole('heading', { name: /(Your best|Closest) plan:/ })).toBeVisible();
 });
 
 test('guards and 404', async ({ page }) => {

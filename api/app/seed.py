@@ -2,17 +2,20 @@
 
 * Plans: the original AirFone 2020 catalogue (prepaid, postpaid, broadband).
 * Admin: created from ADMIN_USERNAME / ADMIN_PASSWORD if no admin exists yet.
-* --demo (or SEED_DEMO_DATA=true): fictional customers, bills, tickets and feedback.
-  All demo people are made up; no real personal data is used.
+* --demo (or SEED_DEMO_DATA=true): fictional customers, bills, usage, tickets and feedback.
+  All demo people are made up; no real personal data is used. Packs are dated relative to
+  today so every feature has something to show: a pack about to expire (reminders), one on
+  auto-renew that is due (renewal), and usage near the daily limit (alerts).
 """
 
-import os
+import random
 import sys
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
 
 from app.core.config import get_settings
+from app.core.demo import DEMO_PASSWORD
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models import (
@@ -25,6 +28,8 @@ from app.models import (
     Satisfaction,
     Ticket,
     TicketStatus,
+    UsageEvent,
+    UsageKind,
 )
 from app.services.billing import describe_benefits
 
@@ -61,7 +66,6 @@ PLANS = [
     (B, "Fiber Ultra", 3999, 30, "5000GB/month", None, None, "2 Gbps", "2 Mbps", False),
 ]
 
-DEMO_PASSWORD = "airfone123"
 # Fictional customers: (mobile, name, email, type, city, occupation)
 DEMO_CUSTOMERS = [
     ("9000000001", "Asha Verma", "asha@example.com", P, "Chennai", "Product Designer"),
@@ -70,6 +74,29 @@ DEMO_CUSTOMERS = [
     ("9000000004", "Imran Shaikh", "imran@example.com", P, "Pune", "Teacher"),
     ("9000000005", "Kavya Iyer", "kavya@example.com", Q, "Hyderabad", "Doctor"),
 ]
+
+
+# Per demo customer: days since the current pack started, auto-renew card, and typical
+# daily use (data MB, call minutes, SMS). Mobile numbers match app.core.demo.DEMO_MOBILES.
+DEMO_STATE = {
+    "9000000001": (5, None, (1750, 45, 6)),  # near the 2GB/day limit → usage alerts
+    "9000000002": (29, ("Visa", "4242"), (2600, 30, 2)),  # due today → auto-renew
+    "9000000003": (5, None, (42000, 0, 0)),  # broadband
+    "9000000004": (26, None, (450, 15, 3)),  # expires in 2 days → reminder; light user
+    "9000000005": (5, None, (3100, 60, 4)),
+}
+
+
+def _seed_usage(db, bill: Bill, daily: tuple[int, int, int], rng: random.Random) -> None:
+    today = date.today()
+    day = max(bill.start_date, today - timedelta(days=13))
+    while day <= today:
+        part = 0.85 if day == today else 1.0
+        for kind, base in zip(UsageKind, daily, strict=True):
+            if base:
+                amount = round(base * part * rng.uniform(0.75, 1.15))
+                db.add(UsageEvent(bill_id=bill.id, kind=kind, amount=amount, used_on=day))
+        day += timedelta(days=1)
 
 
 def seed_plans(db) -> int:
@@ -97,8 +124,8 @@ def seed_plans(db) -> int:
 def seed_admin(db) -> str | None:
     if db.scalar(select(func.count(Admin.id))):
         return None
-    username = os.environ.get("ADMIN_USERNAME", "admin")
-    password = os.environ.get("ADMIN_PASSWORD", "admin12345")
+    settings = get_settings()
+    username, password = settings.admin_username, settings.admin_password
     db.add(Admin(username=username, password_hash=hash_password(password)))
     db.commit()
     return username
@@ -128,23 +155,29 @@ def seed_demo(db) -> int:
         )
         db.add(c)
         db.flush()
+        started, card, daily = DEMO_STATE[mobile]
+        if card:
+            c.auto_renew = True
+            c.autopay_card_brand, c.autopay_card_last4 = card
         price = {P: [298, 149], Q: [400], B: [1999]}[cat]
         for j, amount in enumerate(price):
             plan = plans[(cat, amount)]
-            start = today - timedelta(days=5 + j * 40)
-            db.add(
-                Bill(
-                    invoice_no=f"INV{start:%y%m}{c.id:03d}{j}",
-                    customer_id=c.id,
-                    plan_id=plan.id,
-                    category=cat,
-                    plan_name=plan.name,
-                    benefits=describe_benefits(plan),
-                    amount=plan.price,
-                    start_date=start,
-                    end_date=start + timedelta(days=plan.validity_days),
-                )
+            start = today - timedelta(days=started + j * 40)
+            bill = Bill(
+                invoice_no=f"INV{start:%y%m}{c.id:03d}{j}",
+                customer_id=c.id,
+                plan_id=plan.id,
+                category=cat,
+                plan_name=plan.name,
+                benefits=describe_benefits(plan),
+                amount=plan.price,
+                start_date=start,
+                end_date=start + timedelta(days=plan.validity_days),
             )
+            db.add(bill)
+            if j == 0:
+                db.flush()
+                _seed_usage(db, bill, daily, random.Random(c.id))
     db.flush()
     customers = db.scalars(select(Customer).order_by(Customer.id)).all()
     db.add_all(
