@@ -143,4 +143,5 @@ def daily_averages(
         return {}, 0
     first = min(r[2] for r in rows)
     covered = (today - first).days + 1
-    return {kind: total / covered for kind, total, _ in rows}, covered
+    # MySQL returns SUM() as Decimal; keep the averages plain floats.
+    return {kind: float(total) / covered for kind, total, _ in rows}, covered
