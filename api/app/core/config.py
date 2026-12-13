@@ -1,8 +1,9 @@
 """Settings from environment variables / `.env`. No secrets live in code."""
 
+import os
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -50,6 +51,14 @@ class Settings(BaseSettings):
     jobs_interval_minutes: int = 60
     # Days before expiry on which reminders go out.
     reminder_days: list[int] = [3, 1, 0]
+
+    @model_validator(mode="after")
+    def _hosted_url(self) -> "Settings":
+        # Render sets RENDER_EXTERNAL_URL; use it for links unless WEB_BASE_URL is given.
+        hosted = os.environ.get("RENDER_EXTERNAL_URL")
+        if hosted and "WEB_BASE_URL" not in os.environ:
+            self.web_base_url = hosted.rstrip("/")
+        return self
 
 
 @lru_cache

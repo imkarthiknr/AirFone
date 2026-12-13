@@ -1,0 +1,24 @@
+# Render Blueprint: the public AirFone demo on Render's free plan.
+# One Docker web service (API + web app), SQLite on the container's disk. Free services sleep
+# after 15 idle minutes and the disk is not kept, so the demo data is re-seeded on each start.
+services:
+  - type: web
+    name: airfone
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEMO_MODE
+        value: "true"
+      - key: SEED_DEMO_DATA
+        value: "true"
+      # Published on the login page in demo mode, so this is not a secret.
+      - key: ADMIN_PASSWORD
+        value: admin12345
