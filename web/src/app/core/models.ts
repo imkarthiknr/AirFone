@@ -17,6 +17,11 @@ export interface Plan {
   speed: string | null;
   post_fup_speed: string | null;
   is_popular: boolean;
+  /** Price divided by validity, in rupees. */
+  cost_per_day: number;
+  /** null when data is unlimited. */
+  data_gb_per_day: number | null;
+  data_gb_total: number | null;
 }
 
 export interface Customer {
@@ -35,6 +40,10 @@ export interface Customer {
   connection_type: PlanCategory;
   is_active: boolean;
   created_at: string;
+  auto_renew: boolean;
+  /** The card kept for auto-renew (brand and last four digits only). */
+  autopay_card_brand: string | null;
+  autopay_card_last4: string | null;
 }
 
 export interface RegisterRequest {
@@ -69,6 +78,7 @@ export interface Bill {
   amount: number;
   start_date: string;
   end_date: string;
+  auto_renewed: boolean;
   created_at: string;
   payment: Payment | null;
 }
@@ -84,6 +94,8 @@ export interface CardDetails {
 export interface AccountSummary {
   customer: Customer;
   active_bill: Bill | null;
+  /** A pack bought ahead that starts when the current one ends. */
+  queued_bill: Bill | null;
   days_left: number | null;
   total_spent: number;
   recharge_count: number;
@@ -160,4 +172,75 @@ export interface BillingReport {
   rows: BillingReportRow[];
   total_amount: number;
   count: number;
+}
+
+export type UsageKind = 'data' | 'calls' | 'sms';
+
+export interface Meter {
+  kind: UsageKind;
+  label: string;
+  /** MB for data, minutes for calls, messages for SMS. */
+  unit: string;
+  /** Daily allowances reset at midnight; the rest count over the whole pack. */
+  period: 'today' | 'pack';
+  used: number;
+  /** null when unlimited. */
+  limit: number | null;
+  percent: number | null;
+  pack_used: number;
+}
+
+export interface Usage {
+  bill: Bill | null;
+  meters: Meter[];
+  /** True on the demo server, where usage can be added by hand. */
+  can_simulate: boolean;
+}
+
+export interface UsageRecorded extends Usage {
+  /** Alerts this usage set off (also sent by e-mail and SMS). */
+  alerts: string[];
+}
+
+export interface Need {
+  data_gb_per_day: number;
+  call_min_per_day: number;
+  sms_per_day: number;
+}
+
+export interface Recommendation {
+  plan: Plan;
+  /** False when no plan covers the need; the plan is then the closest one. */
+  fits: boolean;
+  reasons: string[];
+  monthly_cost: number;
+  alternatives: Plan[];
+  need: Need;
+}
+
+export interface MyRecommendation {
+  days_of_history: number;
+  recommendation: Recommendation | null;
+  current_plan_name: string | null;
+  current_monthly_cost: number | null;
+}
+
+export interface JobRunResult {
+  renewed: number;
+  renewal_failed: number;
+  reminders: number;
+}
+
+export interface DemoAccount {
+  label: string;
+  mobile_no: string;
+  password: string;
+  connection_type: PlanCategory;
+}
+
+export interface Meta {
+  version: string;
+  demo_mode: boolean;
+  demo_accounts: DemoAccount[];
+  demo_admin: { username: string; password: string } | null;
 }

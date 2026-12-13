@@ -1,15 +1,18 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { errorMessage } from '../../core/http-error';
 import { AccountSummary } from '../../core/models';
 import { AccountService } from '../../core/services/account.service';
+import { ToastService } from '../../core/services/toast.service';
+import { PlanAdviceComponent } from './plan-advice.component';
+import { UsageMetersComponent } from './usage-meters.component';
 
 /** Customer home: current pack, quick actions and the original "ads" highlights. */
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, CurrencyPipe, DatePipe],
+  imports: [RouterLink, CurrencyPipe, DatePipe, UsageMetersComponent, PlanAdviceComponent],
   template: `
     <div class="container page">
       @if (error(); as e) {
@@ -29,6 +32,16 @@ import { AccountService } from '../../core/services/account.service';
           <a class="btn" [routerLink]="['/plans', s.customer.connection_type]">Recharge now</a>
         </div>
 
+        @if (expiryWarning(); as w) {
+          <p class="alert info expiry" role="status">
+            {{ w }}
+            <a [routerLink]="['/plans', s.customer.connection_type]">Recharge now</a>
+            @if (s.customer.autopay_card_last4) {
+              or turn on auto-renew below.
+            }
+          </p>
+        }
+
         <div class="grid-4">
           <div class="card stat current" [class.none]="!s.active_bill">
             <div class="label">Current pack</div>
@@ -43,6 +56,14 @@ import { AccountService } from '../../core/services/account.service';
                 }
                 · till {{ b.end_date | date: 'd MMM y' }}
               </div>
+              @if (s.queued_bill; as q) {
+                <div class="small queued">
+                  Next: {{ q.plan_name }} from {{ q.start_date | date: 'd MMM' }}
+                  @if (q.auto_renewed) {
+                    (auto-renewed)
+                  }
+                </div>
+              }
             } @else {
               <div class="value">No active pack</div>
               <a class="small" [routerLink]="['/plans', s.customer.connection_type]"
@@ -65,6 +86,39 @@ import { AccountService } from '../../core/services/account.service';
             <div class="label">Open complaints</div>
             <div class="value">{{ s.open_tickets }}</div>
             <a routerLink="/help/support" class="small">Support →</a>
+          </div>
+        </div>
+
+        <div class="grid-2 insights">
+          <app-usage-meters />
+          <div class="stack">
+            <app-plan-advice />
+            <section class="card" aria-labelledby="renew-h">
+              <h2 id="renew-h">Auto-renew</h2>
+              @if (s.customer.autopay_card_last4) {
+                <label class="toggle">
+                  <input
+                    type="checkbox"
+                    [checked]="s.customer.auto_renew"
+                    [disabled]="renewBusy()"
+                    (change)="toggleAutoRenew($any($event.target))"
+                  />
+                  <span>
+                    Renew my pack the day before it ends, with
+                    {{ s.customer.autopay_card_brand }} ending
+                    <span class="mono">{{ s.customer.autopay_card_last4 }}</span>
+                  </span>
+                </label>
+                <p class="muted small">
+                  We remind you 3 days and 1 day before your pack ends, and on the day.
+                </p>
+              } @else {
+                <p class="muted">
+                  Tick "Renew automatically" when you next recharge, and we'll renew your pack the
+                  day before it ends. We also remind you 3 days and 1 day before, and on the day.
+                </p>
+              }
+            </section>
           </div>
         </div>
 
@@ -124,6 +178,34 @@ import { AccountService } from '../../core/services/account.service';
     .current.none a {
       color: var(--primary);
     }
+    .expiry {
+      margin-bottom: 1rem;
+    }
+    .queued {
+      margin-top: 0.35rem;
+      padding-top: 0.35rem;
+      border-top: 1px solid rgb(255 255 255 / 25%);
+    }
+    .insights {
+      margin-top: 1rem;
+      align-items: start;
+    }
+    .insights h2 {
+      margin-top: 0;
+    }
+    .stack {
+      display: grid;
+      gap: 1rem;
+    }
+    .toggle {
+      display: flex;
+      gap: 0.6rem;
+      align-items: start;
+      cursor: pointer;
+    }
+    .toggle input {
+      margin-top: 0.25rem;
+    }
     .section-title {
       margin: 2rem 0 0.9rem;
     }
@@ -166,6 +248,20 @@ export class DashboardComponent {
   private readonly auth = inject(AuthService);
   protected readonly summary = signal<AccountSummary | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly renewBusy = signal(false);
+  private readonly toast = inject(ToastService);
+
+  /** Shown when the pack ends within 3 days and nothing will follow it. */
+  protected readonly expiryWarning = computed(() => {
+    const s = this.summary();
+    if (!s?.active_bill || s.queued_bill || s.customer.auto_renew || s.days_left === null) {
+      return null;
+    }
+    if (s.days_left > 3) return null;
+    if (s.days_left === 0) return 'Your pack ends today.';
+    if (s.days_left === 1) return 'Your pack ends tomorrow.';
+    return `Your pack ends in ${s.days_left} days.`;
+  });
 
   protected readonly ads = [
     {
@@ -197,6 +293,23 @@ export class DashboardComponent {
       link: '/help',
     },
   ];
+
+  protected toggleAutoRenew(box: HTMLInputElement): void {
+    const enabled = box.checked;
+    this.renewBusy.set(true);
+    this.account.setAutoRenew(enabled).subscribe({
+      next: (customer) => {
+        this.renewBusy.set(false);
+        this.summary.update((s) => (s ? { ...s, customer } : s));
+        this.toast.show(enabled ? 'Auto-renew is on.' : 'Auto-renew is off.');
+      },
+      error: (err) => {
+        this.renewBusy.set(false);
+        box.checked = !enabled;
+        this.toast.show(errorMessage(err), 'error');
+      },
+    });
+  }
 
   ngOnInit(): void {
     this.account.summary().subscribe({

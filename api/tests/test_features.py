@@ -218,7 +218,7 @@ def test_admin_can_run_jobs_now(client, register, admin_headers, db):
 
 def test_meta_hides_demo_logins_outside_demo_mode(client):
     assert client.get("/api/v1/meta").json() == {
-        "version": "2.0.0",
+        "version": "2.1.0",
         "demo_mode": False,
         "demo_accounts": [],
         "demo_admin": None,

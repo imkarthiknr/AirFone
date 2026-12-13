@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, shareReplay } from 'rxjs';
 import { API_URL } from '../api';
-import { Plan, PlanCategory } from '../models';
+import { Plan, PlanCategory, Recommendation } from '../models';
 
 @Injectable({ providedIn: 'root' })
 export class PlansService {
@@ -23,5 +23,15 @@ export class PlansService {
 
   get(id: number): Observable<Plan> {
     return this.http.get<Plan>(`${this.api}/plans/${id}`);
+  }
+
+  /** The cheapest plan in a category that covers the given daily usage. */
+  recommend(
+    category: PlanCategory,
+    need: { data_gb_per_day: number; calls_min_per_day: number; sms_per_day: number },
+  ): Observable<Recommendation> {
+    let params = new HttpParams().set('category', category);
+    for (const [k, v] of Object.entries(need)) params = params.set(k, v);
+    return this.http.get<Recommendation>(`${this.api}/plans/recommend`, { params });
   }
 }

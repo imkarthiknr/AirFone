@@ -7,10 +7,14 @@ import {
   Bill,
   CardDetails,
   Customer,
+  MyRecommendation,
   Notification,
   RegisterRequest,
   Satisfaction,
   Ticket,
+  Usage,
+  UsageKind,
+  UsageRecorded,
 } from '../models';
 
 export interface ProfileUpdate {
@@ -70,8 +74,30 @@ export class AccountService {
     return this.http.get<Bill>(`${this.api}/me/bills/${id}`);
   }
 
-  recharge(planId: number, card: CardDetails): Observable<Bill> {
-    return this.http.post<Bill>(`${this.api}/me/recharges`, { plan_id: planId, card });
+  recharge(planId: number, card: CardDetails, autoRenew = false): Observable<Bill> {
+    return this.http.post<Bill>(`${this.api}/me/recharges`, {
+      plan_id: planId,
+      card,
+      auto_renew: autoRenew,
+    });
+  }
+
+  /** Turn auto-renew on or off. Turning it on needs a card from an earlier recharge. */
+  setAutoRenew(enabled: boolean): Observable<Customer> {
+    return this.http.put<Customer>(`${this.api}/me/auto-renew`, { enabled });
+  }
+
+  usage(): Observable<Usage> {
+    return this.http.get<Usage>(`${this.api}/me/usage`);
+  }
+
+  /** Demo server only: add usage to the current pack. */
+  addUsage(kind: UsageKind, amount: number): Observable<UsageRecorded> {
+    return this.http.post<UsageRecorded>(`${this.api}/me/usage`, { kind, amount });
+  }
+
+  recommendation(): Observable<MyRecommendation> {
+    return this.http.get<MyRecommendation>(`${this.api}/me/recommendation`);
   }
 
   tickets(): Observable<Ticket[]> {

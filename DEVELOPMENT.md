@@ -63,8 +63,13 @@ The API reads its settings from environment variables or `api/.env` (see `api/.e
 | `CORS_ORIGINS` | `["http://localhost:4200"]` | JSON list. Only needed when the web app calls the API cross-origin |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | empty | Optional real e-mail delivery |
 | `SEED_DEMO_DATA` | `false` | `python -m app.seed` adds demo customers when `true` (Compose sets it) |
+| `DEMO_MODE` | `false` | Public-demo behaviour: `/meta` lists the demo logins for one-tap sign-in, customers can add simulated usage, and the demo accounts' passwords and the admin profile can't be changed or deleted |
+| `STATIC_DIR` | empty | Folder of the built web app. When set, the API also serves the SPA from the same origin (the root `Dockerfile` sets it) |
+| `JOBS_INTERVAL_MINUTES` | `60` | How often auto-renewals and expiry reminders run, starting at start-up. `0` turns the background run off (tests do this) |
+| `REMINDER_DAYS` | `[3,1,0]` | Days before a pack ends when a reminder is sent |
+| `RENDER_EXTERNAL_URL` | set by Render | Used as `WEB_BASE_URL` when that isn't set, so reset links point at the hosted app |
 
-The web app has no runtime configuration. It calls `/api/v1`, which is proxied by the Angular dev server locally and by nginx in Docker.
+The web app has no build-time configuration. It calls `/api/v1`, which is proxied by the Angular dev server locally and by nginx in Docker Compose, and is the same origin when the API serves the app (`STATIC_DIR`). It reads `GET /api/v1/meta` once to learn whether it is the public demo.
 
 ## Database, migrations and seed data
 
@@ -102,10 +107,11 @@ app/
 | Area | Endpoints |
 | --- | --- |
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/forgot-password`, `/auth/reset-password` |
-| Plans | `GET /plans?category=`, `GET /plans/{id}` |
-| My account | `GET /me` (summary), `PUT /me/profile`, `POST /me/password`, `GET /me/bills[/{id}]`, `POST /me/recharges`, `GET/POST /me/tickets`, `GET /me/notifications` |
+| Meta | `GET /meta` (version and, in demo mode, the demo logins) |
+| Plans | `GET /plans?category=` (each plan includes `cost_per_day`, `data_gb_per_day` and `data_gb_total`), `GET /plans/recommend?category=&data_gb_per_day=&calls_min_per_day=&sms_per_day=`, `GET /plans/{id}` |
+| My account | `GET /me` (summary, including a queued pack), `PUT /me/profile`, `POST /me/password`, `GET /me/bills[/{id}]`, `POST /me/recharges` (with `auto_renew`), `PUT /me/auto-renew`, `GET /me/usage`, `POST /me/usage` (demo mode only), `GET /me/recommendation`, `GET/POST /me/tickets`, `GET /me/notifications` |
 | Feedback | `POST /feedback` (signed in or anonymous) |
-| Admin | `GET/PUT /admin/me`, `GET /admin/stats`, `GET /admin/customers`, `GET/PUT/DELETE /admin/customers/{id}`, `GET /admin/customers/{id}/bills`, `POST /admin/customers/{id}/password-reset`, `GET /admin/tickets[/{id}]`, `POST /admin/tickets/{id}/respond`, `GET /admin/billing-report[.csv]`, `GET /admin/feedback`, `GET /admin/notifications` |
+| Admin | `GET/PUT /admin/me`, `GET /admin/stats`, `GET /admin/customers`, `GET/PUT/DELETE /admin/customers/{id}`, `GET /admin/customers/{id}/bills`, `POST /admin/customers/{id}/password-reset`, `GET /admin/tickets[/{id}]`, `POST /admin/tickets/{id}/respond`, `GET /admin/billing-report[.csv]`, `GET /admin/feedback`, `GET /admin/notifications`, `POST /admin/jobs/run` |
 
 All paths are under `/api/v1`. The full schema is at `/docs` while the API is running.
 
@@ -113,6 +119,10 @@ Key rules:
 
 - **Registration** allocates a random, unused 10-digit number starting with 6–9, as the original did.
 - **Recharge:** the plan category must equal the customer's connection type (`409` otherwise). The card goes through `services/payments.py`, and a failed payment rolls back so no bill or payment row is created. Each recharge sends an e-mail and an SMS to the outbox.
+- **Queued packs:** an auto-renewal starts the day after the current pack ends, and the dashboard shows it as "Next". A manual recharge still starts at once, as before.
+- **Usage and alerts:** `usage_events` holds data (MB), call minutes and SMS against a bill. Allowances are read from the bill's benefits text, so daily ones ("2GB/day") reset at midnight and the rest count over the pack. Crossing 80% and 100% sends one SMS and e-mail per threshold (`usage_alerts` has a unique key, so an alert is never sent twice).
+- **Best plan:** `services/recommend.py` picks the cheapest plan per day that covers the need with 20% data headroom, and calls and SMS. For a customer the need is their average over the last 30 days of usage.
+- **Auto-renew and reminders:** `services/lifecycle.py` runs every `JOBS_INTERVAL_MINUTES`. Packs with auto-renew on are renewed the day before they end, with the card kept from the last recharge (brand and last four digits only, mock gateway). If the plan was retired, auto-renew is turned off and the customer is told. Reminders go out at each of `REMINDER_DAYS`, once each.
 - **Tickets** go to the agent with the fewest open tickets (the original picked one at random). An admin reply resolves the ticket and e-mails the customer.
 - **Errors:** validation returns FastAPI's `422` list. Domain errors return `{"detail", "fields"?}`, and the web app maps `fields` onto form controls.
 
@@ -130,6 +140,7 @@ web/src/app/
 - **Auth:** `AuthService` keeps `{token, role, label}` in a signal, persisted to `sessionStorage`. `authInterceptor` attaches the bearer token to `/api` calls and signs out on `401`. `customerGuard`, `adminGuard` and `guestGuard` protect routes and preserve `returnUrl`, with local paths only.
 - **Forms** are reactive forms with shared validators. `<app-field-error>` renders messages, and `applyServerErrors()` puts API field errors on the right inputs.
 - **Route params and query params** bind to component inputs (`withComponentInputBinding`).
+- **New components use OnPush.** The existing ones keep `ChangeDetectionStrategy.Eager`, which the Angular 22 migration added to preserve their behaviour.
 - **Accessibility:** labelled controls, `aria-invalid`, live regions for alerts and toasts, a skip link, visible focus, and reduced-motion support.
 
 The route map from the 2020 app is documented at the top of `web/src/app/app.routes.ts`.
@@ -187,6 +198,16 @@ Playwright starts the API itself (`web/e2e/start-api.sh`: a fresh SQLite databas
 | Web | Prettier, e2e type-check, Vitest, production build |
 | End-to-end | Playwright against the real API and web app |
 | Docker | `docker compose up --build --wait` (MySQL + API + nginx). Smoke tests cover the SPA, plans, customer login, a recharge, admin stats and a restart |
+| Render image | Builds the root `Dockerfile` and runs it as Render does (`PORT=10000`, demo mode). Smoke tests cover the SPA and a deep link, `/meta`, usage and alerts, the best plan and the demo password lock |
+
+## Hosting on Render
+
+`render.yaml` is a Render Blueprint for one free Docker web service built from the root `Dockerfile`: FastAPI serves both the API and the built web app, with SQLite on the container's disk. On start the entrypoint migrates and re-seeds, so the demo is always in a known state.
+
+- Free services sleep after 15 minutes without traffic and take about a minute to wake. The disk isn't kept between deploys or restarts, which suits a demo whose data should reset.
+- `SECRET_KEY` is generated by Render. `DEMO_MODE` and `SEED_DEMO_DATA` are on. The admin password is published on the login page in demo mode, which is why demo mode locks the admin profile.
+- Pushes to `master` redeploy (`autoDeployTrigger: commit`).
+- To keep data, attach a paid disk at `/data` or point `DATABASE_URL` at a managed database (MySQL or Postgres both work with SQLAlchemy; Postgres would need the `psycopg` driver added).
 
 ## Common tasks
 
@@ -216,7 +237,10 @@ cd api && uv run python -c "from app.db.session import SessionLocal; from app.se
 ## Roadmap
 
 - [ ] Plan management in the admin console (create, edit, retire plans)
-- [ ] Recharge stacking (queue a new pack after the current one ends) and expiry reminders, from the original non-functional requirements
+- [x] Expiry reminders, from the original non-functional requirements
+- [ ] Recharge stacking for manual recharges (auto-renewals already queue after the current pack)
+- [x] Usage meters with 80% and 100% alerts, a best-plan recommendation, plan comparison and auto-renew
+- [x] Hosting: one-container image and a Render Blueprint for a public demo
 - [ ] A real payment gateway (e.g. Razorpay test mode) behind the `payments` service
 - [ ] SMS provider integration behind `notifications._deliver_sms`
 - [ ] Daily sales report e-mail for admins

@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     project_title: str = "AirFone API"
-    project_version: str = "2.0.0"
+    project_version: str = "2.1.0"
 
     # SQLite by default (zero setup); MySQL in Docker: mysql+pymysql://user:pass@db:3306/airfone
     database_url: str = "sqlite:///./airfone.db"
