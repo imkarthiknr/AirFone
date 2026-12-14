@@ -1,13 +1,14 @@
 """Admin console: authentication, customers, tickets, billing report, stats and outbox."""
 
 import math
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.security import hash_password, verify_password
 from app.models import (
+    AddonPurchase,
     Admin,
     Bill,
     Customer,
@@ -18,6 +19,7 @@ from app.models import (
     TicketStatus,
 )
 from app.schemas import AdminCustomerUpdate, AdminProfileUpdate
+from app.services import family
 
 _DUMMY_HASH = hash_password("timing-equaliser-not-a-real-password-2")
 
@@ -93,6 +95,9 @@ def search_customers(
 
 
 def update_customer(db: Session, customer: Customer, data: AdminCustomerUpdate) -> Customer:
+    if not data.is_active or data.connection_type is not PlanCategory.POSTPAID:
+        # Family plans are for active postpaid numbers only.
+        family.remove_all_for(db, customer)
     customer.name = data.name.strip()
     customer.connection_type = data.connection_type
     customer.is_active = data.is_active
@@ -150,6 +155,11 @@ def stats(db: Session) -> dict:
             Bill.start_date >= month_start
         )
     ).one()
+    addon_revenue = db.scalar(
+        select(func.coalesce(func.sum(AddonPurchase.amount), 0)).where(
+            AddonPurchase.created_at >= datetime(month_start.year, month_start.month, 1, tzinfo=UTC)
+        )
+    )
     feedback = dict(
         db.execute(
             select(Feedback.satisfaction, func.count(Feedback.id)).group_by(Feedback.satisfaction)
@@ -160,7 +170,7 @@ def stats(db: Session) -> dict:
         "open_tickets": int(
             db.scalar(select(func.count(Ticket.id)).where(Ticket.status == TicketStatus.OPEN)) or 0
         ),
-        "revenue_this_month": int(revenue),
+        "revenue_this_month": int(revenue) + int(addon_revenue or 0),
         "recharges_this_month": int(recharges),
         "feedback_breakdown": {k.value: int(v) for k, v in feedback.items()},
     }

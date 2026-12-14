@@ -246,6 +246,7 @@ def test_demo_accounts_cannot_be_locked(client, demo_mode, db, admin_headers):
         "9000000001",
         "9000000002",
         "9000000003",
+        "9000000005",
     ]
     login = client.post(
         "/api/v1/auth/login", json={"mobile_no": "9000000001", "password": "airfone123"}

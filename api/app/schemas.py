@@ -193,6 +193,8 @@ class PlanRead(ORM):
     speed: str | None
     post_fup_speed: str | None
     is_popular: bool
+    # Family plans: how many other AirFone postpaid numbers can share the pack.
+    family_members: int = 0
 
     # Comparison figures, derived from the benefit text (see services/allowances.py).
     @computed_field
@@ -273,6 +275,10 @@ class AccountSummary(BaseModel):
     total_spent: int
     recharge_count: int
     open_tickets: int
+    # "owner", "member", "invited" or "none" (see services/family.py).
+    family_role: str = "none"
+    # Set when the pack in use is a family owner's: their name.
+    shared_by: str | None = None
 
 
 # ---------- usage & recommendations ----------
@@ -284,7 +290,9 @@ class MeterRead(BaseModel):
     kind: UsageKind
     label: str
     unit: str
-    period: str = Field(description='"today" for daily allowances, "pack" otherwise')
+    period: str = Field(
+        description='"today" for daily allowances, "addon" for add-on data, "pack" otherwise'
+    )
     used: int
     limit: int | None = Field(description="None when unlimited")
     percent: int | None
@@ -295,6 +303,17 @@ class UsageRead(BaseModel):
     bill: BillRead | None
     meters: list[MeterRead]
     can_simulate: bool
+
+
+class UsageDay(BaseModel):
+    day: date
+    data_mb: int
+    call_min: int
+    sms: int
+
+
+class UsageHistory(BaseModel):
+    days: list[UsageDay]
 
 
 class UsageCreate(BaseModel):
@@ -475,6 +494,63 @@ class AdminStats(BaseModel):
     revenue_this_month: int
     recharges_this_month: int
     feedback_breakdown: dict[str, int]
+
+
+# ---------- add-ons & family plans ----------
+
+
+class AddonPackRead(ORM):
+    id: int
+    name: str
+    data_mb: int
+    price: int
+
+
+class AddonPurchaseRequest(BaseModel):
+    addon_id: int
+    card: CardDetails
+
+
+class AddonPurchaseRead(ORM):
+    id: int
+    invoice_no: str
+    name: str
+    data_mb: int
+    amount: int
+    created_at: datetime
+
+
+class AddonsRead(BaseModel):
+    packs: list[AddonPackRead]
+    # False when there's no active pack or its data is unlimited.
+    can_top_up: bool
+    purchases: list[AddonPurchaseRead]
+
+
+class FamilyInvite(BaseModel):
+    mobile_no: str = Field(pattern=MOBILE_PATTERN)
+
+
+class FamilyAnswer(BaseModel):
+    accept: bool
+
+
+class FamilyMemberRead(BaseModel):
+    id: int
+    name: str
+    mobile_no: str
+    status: str = Field(description='"owner", "invited" or "active"')
+    joined_at: datetime | None
+    data_used_mb: int = Field(description="Data used on the current pack")
+
+
+class FamilyRead(BaseModel):
+    role: str = Field(description='"owner", "member", "invited" or "none"')
+    owner_name: str | None = None
+    plan_name: str | None = None
+    pack_active: bool = False
+    slots: int = Field(0, description="How many members the owner's plan can share with")
+    members: list[FamilyMemberRead] = []
 
 
 # ---------- sessions, two-step sign-in, audit log ----------
