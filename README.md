@@ -11,7 +11,7 @@ AirFone is a fictional mobile network operator. This repository is its **custome
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/imkarthiknr/AirFone)
 
-**Live demo:** not deployed yet. The button above hosts a copy on Render's free plan. One-tap demo logins are on the login page, payments are simulated, and the data resets whenever the server restarts. A free server sleeps after 15 minutes without visits, so the first page can take about a minute to load.
+**Live demo:** [airfone.onrender.com](https://airfone.onrender.com). It runs on Render's free plan, which sleeps after 15 minutes without visits, so the first page after a quiet spell can take about a minute to load. The button above hosts your own copy the same way. One-tap demo logins are on the login page, payments are simulated, and the data resets whenever the server restarts.
 
 It began as our **Team-4 final project in August 2020** (Angular 10, two Flask services, MySQL). In 2026 it was rebuilt to feature parity with a modern, secure and tested stack. See [What changed from 2020](#what-changed-from-2020) and the [CHANGELOG](CHANGELOG.md).
 
