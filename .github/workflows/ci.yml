@@ -36,7 +36,7 @@ jobs:
         working-directory: api
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project > /tmp/requirements.txt
-          uvx pip-audit --strict --disable-pip -r /tmp/requirements.txt
+          uvx pip-audit --strict --disable-pip --no-deps -r /tmp/requirements.txt
       - name: npm packages that ship to browsers (high and critical)
         run: npm audit --omit=dev --audit-level=high
 
