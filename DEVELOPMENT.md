@@ -69,6 +69,14 @@ The API reads its settings from environment variables or `api/.env` (see `api/.e
 | `JOBS_TOKEN` | empty | Shared secret for `POST /api/v1/jobs/run`, called by the scheduled-jobs workflow. Empty turns the endpoint off |
 | `NOTIFICATION_MAX_ATTEMPTS` | `5` | Delivery attempts for an e-mail, with exponential backoff between them |
 | `REMINDER_DAYS` | `[3,1,0]` | Days before a pack ends when a reminder is sent |
+| `LOG_FORMAT` | `text` | `json` writes one JSON object per log line, with the request ID and trace ID (Render sets it) |
+| `LOG_LEVEL` | `INFO` | Root log level. Health checks are logged at `DEBUG` |
+| `ENVIRONMENT` | `development` | Deployment name reported to Sentry and Grafana |
+| `SENTRY_DSN` | empty | Sentry error tracking for the API. Empty turns it off |
+| `SENTRY_DSN_WEB` | empty | Sentry DSN for the browser app, sent to it through `/meta` (DSNs are public by design). Empty turns it off |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Share of API requests traced in Sentry. Errors are always reported |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Sends OpenTelemetry traces and metrics over OTLP/HTTP, e.g. to Grafana Cloud. Empty turns it off |
+| `OTEL_EXPORTER_OTLP_HEADERS` | empty | Auth for that endpoint, e.g. `Authorization=Basic%20…`. Read by the exporter itself |
 | `RENDER_EXTERNAL_URL` | set by Render | Used as `WEB_BASE_URL` when that isn't set, so reset links point at the hosted app |
 
 The web app has no build-time configuration. It calls `/api/v1`, which is proxied by the Angular dev server locally and by nginx in Docker Compose, and is the same origin when the API serves the app (`STATIC_DIR`). It reads `GET /api/v1/meta` once to learn whether it is the public demo.
@@ -163,10 +171,10 @@ The route map from the 2020 app is documented at the top of `web/src/app/app.rou
 ## Testing
 
 ```bash
-cd api && uv run pytest                    # 74 tests on SQLite
+cd api && uv run pytest                    # 91 tests on SQLite
 TEST_DATABASE_URL=mysql+pymysql://airfone:airfone@127.0.0.1:3306/airfone_test uv run pytest
 TEST_DATABASE_URL=postgresql://airfone:airfone@127.0.0.1:5432/airfone_test uv run pytest
-cd web && npm test                         # 20 Vitest tests
+cd web && npm test                         # 30 Vitest tests
 cd web && npx playwright install chromium && npm run e2e   # 4 end-to-end journeys
 ```
 
@@ -177,6 +185,7 @@ cd web && npx playwright install chromium && npm run e2e   # 4 end-to-end journe
 | `api/tests/test_support.py` | Ticket assignment balancing, feedback (anonymous and linked), customer inbox |
 | `api/tests/test_admin.py` | Customer search, filter, update, deactivate, delete; reset link; ticket response; billing report and CSV; stats; outbox; admin profile |
 | `api/tests/test_validators.py`, `test_migrations_and_seed.py` | Verhoeff/Luhn/brand; migrations match models; seed idempotent |
+| `api/tests/test_observability.py` | Request IDs (kept, replaced, exposed to the browser), JSON logs, the access log's route and level, 500s that carry the request ID, readiness, business counters, Sentry scrubbing |
 | `api/tests/test_jobs_and_storage.py` | Provider database URLs, the jobs endpoint and its token, nightly demo reset that keeps real sign-ups, reserved demo e-mails, the jobs lock (also across connections on Postgres and MySQL), e-mail retries with backoff |
 | `web/**/*.spec.ts` | Validators, error mapping, auth (interceptor, guards, 401 logout, safe redirects), register, recharge, plans, admin tickets |
 | `web/e2e/journeys.spec.ts` | Register → login → recharge (decline, then success) → bills; complaint raised → admin reply → customer sees it; admin search, update and billing CSV; guards and 404 |
@@ -203,7 +212,7 @@ Playwright starts the API itself (`web/e2e/start-api.sh`: a fresh SQLite databas
 | Web | Prettier, e2e type-check, Vitest, production build |
 | End-to-end | Playwright against the real API and web app |
 | Docker | `docker compose up --build --wait` (MySQL + API + nginx). Smoke tests cover the SPA, plans, customer login, a recharge, admin stats and a restart |
-| Render image | Builds the root `Dockerfile` and runs it as Render does (`PORT=10000`, demo mode). Smoke tests cover the SPA and a deep link, `/meta`, usage and alerts, the best plan and the demo password lock |
+| Render image | Builds the root `Dockerfile` and runs it as Render does (`PORT=10000`, demo mode). Smoke tests cover the SPA and a deep link, `/meta`, usage and alerts, the best plan and the demo password lock, readiness, request IDs and the JSON access log |
 
 ## Hosting on Render
 
@@ -243,6 +252,33 @@ curl -X POST -H "Authorization: Bearer $JOBS_TOKEN" "https://airfone.onrender.co
 
 When `SMTP_HOST` is set, an e-mail that fails to send stays in the outbox and is retried after 2, 4, 8 and 16 minutes, up to `NOTIFICATION_MAX_ATTEMPTS` (5) attempts in all.
 
+## Observability
+
+Everything here is off until configured, so local development and tests send nothing anywhere. The code is in `api/app/core/observability.py` and `web/src/app/core/monitoring.ts`.
+
+**Request IDs.** Every response carries `X-Request-ID`: the caller's, if it is well formed (so an ID from a proxy carries through), or a new one. Every log line written while handling the request includes it, an unhandled error returns it in the JSON body, and the web app shows it on "something went wrong" messages as a reference a user can quote to support.
+
+**Logs.** One access log line per request with the route template, status and duration, in place of uvicorn's. Health checks are logged at `DEBUG`, so Render's probe every few seconds stays out of the log. With `LOG_FORMAT=json` (set in `render.yaml`) each line is a JSON object with `request_id`, and `trace_id` when tracing is on, which makes Render's log search useful: search for a request ID to see everything that request did.
+
+**Health.** `/health` is liveness (the process answers) and is what Render probes. `/health/ready` also runs `SELECT 1`, and returns 503 when the database is unreachable.
+
+**Error tracking (Sentry, free Developer plan).** Create a project for Python (FastAPI) and one for Browser JavaScript, then set `SENTRY_DSN` and `SENTRY_DSN_WEB` in the Render dashboard. API errors carry the request ID as a tag and the release `airfone@<version>`. Neither side sends stack-frame variables, request bodies, cookies, auth headers or user details. The browser SDK is a separate chunk that loads only when `/meta` gives a DSN, so deployments without Sentry don't download it.
+
+**Traces and metrics (Grafana Cloud, free plan).** In the Grafana Cloud portal, open your stack's OpenTelemetry (OTLP) settings, create a token, and copy the endpoint and the `Authorization=Basic …` header into `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` in Render. Then:
+
+- FastAPI's built-in OpenTelemetry records a span per request (plus dependencies, endpoint and serialization) and the `http.server.request.duration` histogram by route and status. AirFone adds a child span per SQL statement (statements use bound parameters, so no customer data is recorded).
+- Business counters: `airfone.signups`, `airfone.recharges`, `airfone.recharge.revenue` (rupees), `airfone.payment.failures`, `airfone.renewals` and `airfone.emails`, with attributes such as plan category and outcome.
+- Import `ops/grafana/airfone-dashboard.json` (**Dashboards → New → Import**) and pick the stack's Prometheus data source. It shows traffic, errors and p95 latency by route, the business counters, and the two SLOs below. Metric names follow Grafana Cloud's usual OTLP-to-Prometheus naming (`http_server_request_duration_seconds_bucket`, `airfone_recharges_total`); if a panel is empty, check the name in **Explore**.
+
+**Service level objectives** (30-day window, on the dashboard):
+
+| SLO | Target | Measured as |
+| --- | --- | --- |
+| Availability | 99.5% | Requests that don't end in a 5xx, over all requests |
+| Latency | 95% of API requests under 500 ms | `/api/*` requests in the `le="0.5"` histogram bucket, over all `/api/*` requests |
+
+The free Render instance sleeps, and the first request after a sleep takes about a minute. Those requests count against the latency SLO, which is the honest measure of what a visitor sees.
+
 ## Common tasks
 
 **Add a plan:** add it to `PLANS` in `api/app/seed.py` for new databases. For existing ones, add a data migration or an admin endpoint (see roadmap).
@@ -280,3 +316,4 @@ cd api && uv run python -c "from app.db.session import SessionLocal; from app.se
 - [x] Lasting data on Postgres (Neon) and scheduled jobs that run while the host sleeps
 - [ ] Daily sales report e-mail for admins
 - [ ] Rate limiting on auth endpoints and an account lockout policy
+- [x] Observability: request IDs, JSON logs, readiness, OpenTelemetry traces and metrics, Sentry, a Grafana dashboard and SLOs

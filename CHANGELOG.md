@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.3.0 - Unreleased
+
+Observability: request IDs, structured logs, traces, metrics, error tracking and SLOs.
+
+### Added
+
+- `X-Request-ID` on every response (a well-formed incoming ID is kept), on every log line, in the JSON body of unhandled errors, and shown in the web app as a support reference on server errors.
+- One access log line per request with the route template, status and duration, replacing uvicorn's. Health checks log at `DEBUG`. `LOG_FORMAT=json` for one JSON object per line with request and trace IDs; Render uses it.
+- `/health/ready`, which also checks the database and returns 503 when it is down.
+- OpenTelemetry over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (e.g. Grafana Cloud): FastAPI's built-in request spans and duration histogram, SQL spans, and business counters for sign-ups, recharges, revenue, declined payments, renewals and e-mails.
+- Sentry error tracking for the API (`SENTRY_DSN`) and the browser (`SENTRY_DSN_WEB`, loaded as a separate chunk only when set), with request bodies, auth headers, cookies, frame variables and user details left out.
+- A Grafana dashboard (`ops/grafana/airfone-dashboard.json`) with traffic, errors, p95 latency, business metrics and two SLOs: 99.5% availability and 95% of API requests under 500 ms.
+
+### Changed
+
+- Unhandled errors return `{"detail": ..., "request_id": ...}` as JSON instead of a plain-text 500.
+- Alembic no longer switches off the app's loggers when migrations run in the same process.
+
 ## 2.2.0 - Unreleased
 
 Lasting data and scheduled jobs that run while the host sleeps.

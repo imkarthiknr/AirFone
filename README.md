@@ -47,6 +47,8 @@ More screenshots are in [docs/screenshots](docs/screenshots).
 
 **Public demo mode** (`DEMO_MODE=true`) adds one-tap demo logins, a "simulate usage" panel to watch the meters and alerts move, and a banner explaining what resets. The demo accounts can't be locked out or deleted, and a nightly job puts them back to their starting state.
 
+**Observable in production:** every request has an ID that follows it through JSON logs, traces and error reports, and is shown to users as a support reference. OpenTelemetry traces and metrics (requests, SQL, sign-ups, recharges, revenue, renewals) go to Grafana Cloud, errors from the API and the browser go to Sentry, and a ready-made Grafana dashboard tracks two SLOs. All of it is optional and off by default; see [Observability](DEVELOPMENT.md#observability).
+
 **Runs while the host sleeps:** renewals, expiry reminders and e-mail retries (with exponential backoff) run hourly from a GitHub Actions schedule that calls a token-protected jobs endpoint, as well as in-process while the app is awake. A database lock (Postgres advisory lock or MySQL named lock) keeps runs from overlapping.
 
 ## Architecture
@@ -63,7 +65,7 @@ For hosting, the root `Dockerfile` builds one container where FastAPI also serve
 | Layer | Tech | Notes |
 | --- | --- | --- |
 | **web/** | Angular 22 (standalone, signals, zoneless), RxJS, reactive forms | Lazy routes, JWT interceptor, customer/admin route guards, accessible forms |
-| **api/** | FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, bcrypt, PyJWT | One service with separate customer and admin roles. It replaces the original two Flask apps on ports 4003 and 4004 |
+| **api/** | FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, bcrypt, PyJWT, OpenTelemetry, Sentry | One service with separate customer and admin roles. It replaces the original two Flask apps on ports 4003 and 4004 |
 | **db** | Postgres (Neon, hosted), MySQL 8.4 (Docker), SQLite (local dev and tests) | Schema managed by migrations and tested on all three in CI. Plans seeded from the original 2020 catalogue |
 
 ## Quick start
@@ -130,8 +132,8 @@ AirFone/
 
 | Suite | Command | Count |
 | --- | --- | --- |
-| API (pytest, SQLite; also run on MySQL and Postgres in CI) | `cd api && uv run pytest` | 74 |
-| Web unit (Vitest) | `cd web && npm test` | 28 |
+| API (pytest, SQLite; also run on MySQL and Postgres in CI) | `cd api && uv run pytest` | 91 |
+| Web unit (Vitest) | `cd web && npm test` | 30 |
 | End-to-end (Playwright, real API + web) | `cd web && npm run e2e` | 5 journeys |
 
 CI also checks migrations against MySQL, builds the Docker Compose stack and smoke-tests it through nginx, and builds and smoke-tests the one-container image that Render runs.

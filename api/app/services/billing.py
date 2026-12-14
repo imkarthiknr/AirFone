@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core import observability
 from app.models import Bill, Customer, Plan, PlanCategory, Ticket, TicketStatus
 from app.schemas import CardDetails
 from app.services import payments
@@ -64,7 +65,12 @@ def recharge(
     if plan.category != customer.connection_type:
         raise WrongConnectionTypeError(customer.connection_type, plan.category)
 
-    payment = payments.charge(db, customer, plan.price, card)  # may raise PaymentError
+    try:
+        payment = payments.charge(db, customer, plan.price, card)
+    except payments.PaymentError as exc:
+        reason = f"invalid_{exc.field}" if exc.field else "declined"
+        observability.payment_failures.add(1, {"reason": reason})
+        raise
     today = date.today()
     bill = Bill(
         invoice_no="INV" + today.strftime("%y%m") + secrets.token_hex(4).upper(),
@@ -86,6 +92,9 @@ def recharge(
         customer.autopay_card_last4 = payment.card_last4
     db.commit()
     db.refresh(bill)
+    category = plan.category.value
+    observability.recharges.add(1, {"category": category, "auto_renew": auto_renew})
+    observability.recharge_revenue.add(plan.price, {"category": category, "source": "recharge"})
     notify(
         db,
         customer=customer,

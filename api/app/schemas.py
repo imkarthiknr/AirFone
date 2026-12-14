@@ -454,6 +454,9 @@ class MetaRead(BaseModel):
     version: str
     demo_mode: bool
     persistent_storage: bool = False
+    # Browser error tracking: Sentry DSNs are public by design. None turns it off.
+    sentry_dsn: str | None = None
+    environment: str = "development"
     demo_accounts: list[DemoAccount] = []
     demo_admin: DemoAdmin | None = None
 

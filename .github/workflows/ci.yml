@@ -203,7 +203,7 @@ jobs:
         run: |
           docker run --detach --name airfone -p 10000:10000 \
             -e PORT=10000 -e SECRET_KEY=ci-only-secret-key-0123456789 \
-            -e DEMO_MODE=true -e SEED_DEMO_DATA=true \
+            -e DEMO_MODE=true -e SEED_DEMO_DATA=true -e LOG_FORMAT=json \
             -e RENDER_EXTERNAL_URL=http://localhost:10000 airfone-render
           for _ in $(seq 60); do curl -fs http://localhost:10000/health && break; sleep 2; done
           curl --fail -s http://localhost:10000/health
@@ -225,6 +225,20 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/v1/me/password" -H "$auth" \
             -H 'Content-Type: application/json' \
             -d '{"current_password":"airfone123","new_password":"changed123"}')" = 403
+      - name: Observability checks
+        run: |
+          set -euo pipefail
+          base=http://localhost:10000
+          curl --fail -s "$base/health/ready" | jq -e '.database == "up"'
+          # A caller's request ID comes back and is stamped on the JSON access log line.
+          curl --fail -s -D - -o /dev/null "$base/api/v1/plans" -H 'X-Request-ID: ci-smoke-0001' \
+            | grep -qi '^x-request-id: ci-smoke-0001'
+          sleep 1
+          docker logs airfone 2>&1 | grep '"logger": "airfone.access"' \
+            | jq -e 'select(.request_id == "ci-smoke-0001") | .http_route == "/api/v1/plans"'
+          # Health probes stay out of the log, and uvicorn's own access log is replaced.
+          ! docker logs airfone 2>&1 | grep -q '"http_path": "/health"'
+          ! docker logs airfone 2>&1 | grep -q 'uvicorn.access'
       - name: Logs on failure
         if: failure()
         run: docker logs airfone

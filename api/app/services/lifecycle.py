@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import observability
 from app.core.config import get_settings
 from app.models import Bill, Customer, Payment, Plan
 from app.services.billing import describe_benefits, latest_bill
@@ -34,6 +35,7 @@ def _renew(db: Session, customer: Customer, last: Bill, today: date) -> bool:
     if plan is None or not plan.is_active or plan.category != customer.connection_type:
         customer.auto_renew = False
         db.commit()
+        observability.renewals.add(1, {"outcome": "plan_unavailable"})
         notify(
             db,
             customer=customer,
@@ -71,6 +73,10 @@ def _renew(db: Session, customer: Customer, last: Bill, today: date) -> bool:
     )
     db.add_all([payment, bill])
     db.commit()
+    observability.renewals.add(1, {"outcome": "renewed"})
+    observability.recharge_revenue.add(
+        plan.price, {"category": plan.category.value, "source": "auto_renew"}
+    )
     notify(
         db,
         customer=customer,

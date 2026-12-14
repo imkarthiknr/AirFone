@@ -5,7 +5,7 @@ import secrets
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core import demo
+from app.core import demo, observability
 from app.core.config import get_settings
 from app.core.security import (
     create_reset_token,
@@ -68,6 +68,7 @@ def register(db: Session, data: CustomerRegister) -> Customer:
     db.add(customer)
     db.commit()
     db.refresh(customer)
+    observability.signups.add(1, {"connection_type": customer.connection_type.value})
     notify(
         db,
         customer=customer,
