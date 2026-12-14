@@ -5,7 +5,13 @@ import { catchError, of } from 'rxjs';
 import { API_URL } from '../api';
 import { Meta } from '../models';
 
-const OFFLINE: Meta = { version: '', demo_mode: false, demo_accounts: [], demo_admin: null };
+const OFFLINE: Meta = {
+  version: '',
+  demo_mode: false,
+  persistent_storage: false,
+  demo_accounts: [],
+  demo_admin: null,
+};
 
 /** Server facts the UI adapts to, chiefly whether this is the public demo. Fetched once. */
 @Injectable({ providedIn: 'root' })
@@ -18,4 +24,5 @@ export class MetaService {
     { initialValue: null },
   );
   readonly demo = computed(() => this.meta()?.demo_mode ?? false);
+  readonly persistent = computed(() => this.meta()?.persistent_storage ?? false);
 }

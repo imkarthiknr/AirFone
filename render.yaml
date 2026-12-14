@@ -1,6 +1,9 @@
 # Render Blueprint: the public AirFone demo on Render's free plan.
-# One Docker web service (API + web app), SQLite on the container's disk. Free services sleep
-# after 15 idle minutes and the disk is not kept, so the demo data is re-seeded on each start.
+# One Docker web service (API + web app). Free services sleep after 15 idle minutes and their
+# disk is not kept, so lasting data lives in an outside Postgres database (a free Neon
+# project): set DATABASE_URL to its connection string. Left unset, the app falls back to
+# SQLite on the throwaway disk and the demo data is re-seeded on each start.
+# Scheduled jobs run from .github/workflows/scheduled-jobs.yml, which needs JOBS_TOKEN.
 services:
   - type: web
     name: airfone
@@ -14,6 +17,12 @@ services:
       - key: PORT
         value: "10000"
       - key: SECRET_KEY
+        generateValue: true
+      # Postgres connection string, e.g. from Neon. Entered in the dashboard, never committed.
+      - key: DATABASE_URL
+        sync: false
+      # Shared secret for POST /api/v1/jobs/run. Copy it to the GitHub secret AIRFONE_JOBS_TOKEN.
+      - key: JOBS_TOKEN
         generateValue: true
       - key: DEMO_MODE
         value: "true"

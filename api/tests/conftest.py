@@ -76,7 +76,7 @@ def registration(**overrides) -> dict:
     body = {
         "name": "Asha Verma",
         "dob": "1995-04-18",
-        "email": "asha@example.com",
+        "email": "asha.verma@example.com",
         "password": PASSWORD,
         "occupation": "Designer",
         "aadhaar": VALID_AADHAAR,

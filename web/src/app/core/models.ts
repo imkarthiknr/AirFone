@@ -226,9 +226,12 @@ export interface MyRecommendation {
 }
 
 export interface JobRunResult {
+  /** False when another run was already in progress, so nothing ran this time. */
+  ran: boolean;
   renewed: number;
   renewal_failed: number;
   reminders: number;
+  emails_retried: number;
 }
 
 export interface DemoAccount {
@@ -241,6 +244,8 @@ export interface DemoAccount {
 export interface Meta {
   version: string;
   demo_mode: boolean;
+  /** True when data is kept in a lasting database (Postgres or MySQL), not a throwaway file. */
+  persistent_storage: boolean;
   demo_accounts: DemoAccount[];
   demo_admin: { username: string; password: string } | null;
 }

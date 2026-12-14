@@ -427,9 +427,15 @@ class BillingReport(BaseModel):
 
 
 class JobRunResult(BaseModel):
+    ran: bool = True  # False when another run was already in progress
     renewed: int
     renewal_failed: int
     reminders: int
+    emails_retried: int = 0
+
+
+class ScheduledJobsResult(JobRunResult):
+    demo_reset: bool = False
 
 
 class DemoAccount(BaseModel):
@@ -447,6 +453,7 @@ class DemoAdmin(BaseModel):
 class MetaRead(BaseModel):
     version: str
     demo_mode: bool
+    persistent_storage: bool = False
     demo_accounts: list[DemoAccount] = []
     demo_admin: DemoAdmin | None = None
 

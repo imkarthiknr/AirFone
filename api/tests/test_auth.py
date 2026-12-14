@@ -16,14 +16,14 @@ def test_register_allocates_a_mobile_number_and_stores_only_aadhaar_last4(client
     customer = res.json()["customer"]
     assert re.fullmatch(r"[6-9]\d{9}", customer["mobile_no"])
     assert customer["aadhaar_masked"] == "XXXX XXXX 0124"
-    assert customer["email"] == "asha@example.com"
+    assert customer["email"] == "asha.verma@example.com"
     assert "password" not in str(res.json()).lower().replace("password_hash", "")
     stored = db.scalar(select(Customer))
     assert stored.aadhaar_last4 == "0124"
     assert stored.password_hash.startswith("$2b$")
     welcome = db.scalar(select(Notification))
     assert customer["mobile_no"] in welcome.body
-    assert welcome.recipient == "asha@example.com"
+    assert welcome.recipient == "asha.verma@example.com"
 
 
 @pytest.mark.parametrize(
@@ -46,7 +46,9 @@ def test_register_validation(client, field, value):
 
 def test_duplicate_email(client):
     assert client.post(REGISTER, json=registration()).status_code == 201
-    res = client.post(REGISTER, json=registration(email="ASHA@example.com", aadhaar=OTHER_AADHAAR))
+    res = client.post(
+        REGISTER, json=registration(email="ASHA.Verma@example.com", aadhaar=OTHER_AADHAAR)
+    )
     assert res.status_code == 409
     assert res.json()["fields"] == {"email": "Already registered."}
 
@@ -70,7 +72,7 @@ def test_roles_are_separated(client, register, admin_headers):
 
 def test_password_reset_flow(client, db, register):
     customer, _ = register()
-    for email in ["asha@example.com", "nobody@example.com"]:  # same answer either way
+    for email in ["asha.verma@example.com", "nobody@example.com"]:  # same answer either way
         res = client.post("/api/v1/auth/forgot-password", json={"email": email})
         assert res.status_code == 202
 

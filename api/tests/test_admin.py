@@ -73,7 +73,7 @@ def test_ticket_response_resolves_and_notifies(client, db, register, admin_heade
         headers=headers,
     ).json()
     open_list = client.get(f"{A}/tickets", params={"status": "open"}, headers=admin_headers).json()
-    assert open_list["items"][0]["customer_email"] == "asha@example.com"
+    assert open_list["items"][0]["customer_email"] == "asha.verma@example.com"
 
     res = client.post(
         f"{A}/tickets/{ticket['id']}/respond",

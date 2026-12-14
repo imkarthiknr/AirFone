@@ -4,7 +4,25 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/).
 
-## 2.1.0 - Unreleased
+## 2.2.0 - Unreleased
+
+Lasting data and scheduled jobs that run while the host sleeps.
+
+### Added
+
+- Postgres support (psycopg 3) for lasting data on a free Neon project. Provider URLs (`postgres://`, `postgresql://`) work as given. CI runs migrations, the seed and the full test suite on Postgres 17 as well as SQLite and MySQL.
+- `POST /api/v1/jobs/run`, authorised by a `JOBS_TOKEN` bearer secret, and a GitHub Actions workflow that calls it every hour and resets the demo accounts nightly, so renewals and reminders run even when the free instance is asleep.
+- A jobs lock (Postgres advisory lock, MySQL named lock, or in-process for SQLite) so the in-process loop, the admin's "Run now" and the scheduler never overlap.
+- E-mail retries with exponential backoff (2, 4, 8, 16 minutes) up to `NOTIFICATION_MAX_ATTEMPTS`, tracked per message in the outbox.
+- `/meta` reports `persistent_storage`, and the demo banner says what resets.
+
+### Changed
+
+- The demo seed is keyed on the demo numbers, so it runs alongside real sign-ups. The nightly reset restores only the demo accounts. In demo mode their e-mail addresses are reserved, and new numbers never collide with them.
+- SQLite connections enforce foreign keys (so cascades work) in every environment, not just tests.
+- The admin dashboard's "Run now" also retries failed e-mails and says when a run is already in progress.
+
+## 2.1.0 - 2026-12-13
 
 Hosting and four customer features.
 
