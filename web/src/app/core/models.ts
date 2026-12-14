@@ -252,3 +252,39 @@ export interface Meta {
   demo_accounts: DemoAccount[];
   demo_admin: { username: string; password: string } | null;
 }
+
+export interface AdminProfile {
+  id: number;
+  username: string;
+  totp_enabled: boolean;
+  recovery_codes_left: number;
+}
+
+/** One device where an account is signed in. */
+export interface SignedInSession {
+  id: number;
+  device: string;
+  ip: string;
+  created_at: string;
+  last_used_at: string;
+  current: boolean;
+}
+
+export interface TwoStepSetup {
+  secret: string;
+  otpauth_uri: string;
+  /** PNG QR code as a data: URI. */
+  qr_code: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  created_at: string;
+  action: string;
+  actor_type: 'customer' | 'admin' | 'anonymous';
+  actor_label: string;
+  ip: string;
+  device: string;
+  detail: string;
+  description: string;
+}

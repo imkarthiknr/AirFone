@@ -20,6 +20,7 @@ from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models import (
     Admin,
+    AuthSession,
     Bill,
     Customer,
     Feedback,
@@ -238,6 +239,13 @@ def reset_demo_data(db) -> int:
     Their bills, usage, complaints and messages go with them (cascades), along with the seeded
     feedback, then they are seeded afresh with packs dated relative to today.
     """
+    # End their sessions first: SQLite may give the re-created accounts the same ids.
+    ids = list(db.scalars(select(Customer.id).where(Customer.mobile_no.in_(DEMO_MOBILES))))
+    db.execute(
+        delete(AuthSession).where(
+            AuthSession.subject_type == "customer", AuthSession.subject_id.in_(ids)
+        )
+    )
     db.execute(delete(Customer).where(Customer.mobile_no.in_(DEMO_MOBILES)))
     db.execute(delete(Feedback).where(Feedback.email.in_(DEMO_EMAILS)))
     db.commit()

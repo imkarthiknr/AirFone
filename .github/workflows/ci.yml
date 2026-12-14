@@ -24,6 +24,22 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
 
+  dependency-audit:
+    name: Dependencies · known vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Python packages (pip-audit against the locked versions)
+        working-directory: api
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project > /tmp/requirements.txt
+          uvx pip-audit --strict --disable-pip --no-deps -r /tmp/requirements.txt
+      - name: npm packages that ship to browsers (high and critical)
+        run: npm audit --omit=dev --audit-level=high
+
   api-test-sqlite:
     name: API · tests · SQLite · Python ${{ matrix.python }}
     runs-on: ubuntu-latest
@@ -239,6 +255,33 @@ jobs:
           # Health probes stay out of the log, and uvicorn's own access log is replaced.
           ! docker logs airfone 2>&1 | grep -q '"http_path": "/health"'
           ! docker logs airfone 2>&1 | grep -q 'uvicorn.access'
+      - name: Security checks
+        run: |
+          set -euo pipefail
+          base=http://localhost:10000
+          headers=$(curl --fail -s -D - -o /tmp/index.html "$base/")
+          echo "$headers" | grep -qi "^content-security-policy: default-src 'self'"
+          echo "$headers" | grep -qi '^x-frame-options: DENY'
+          # The build's one inline script is allowed by its exact hash, and nothing else is.
+          script=$(python3 -c "import re,sys; print(re.findall(r'<script>(.*?)</script>', open('/tmp/index.html').read(), re.S)[0], end='')")
+          hash=$(printf '%s' "$script" | openssl dgst -sha256 -binary | base64)
+          echo "$headers" | grep -i '^content-security-policy' | grep -qF "'sha256-$hash'"
+          # Sign in: short access token in the body, refresh token in an httpOnly cookie.
+          login=$(curl --fail -s -D /tmp/login-headers -X POST "$base/api/v1/auth/login" \
+            -H 'Content-Type: application/json' -d '{"mobile_no":"9000000002","password":"airfone123"}')
+          grep -i '^set-cookie: airfone_refresh=' /tmp/login-headers | grep -qi 'httponly'
+          cookie=$(grep -i '^set-cookie: airfone_refresh=' /tmp/login-headers | sed -E 's/^[Ss]et-[Cc]ookie: ([^;]*);.*/\1/')
+          echo "$login" | jq -e '.expires_in == 900'
+          # Refresh needs the anti-forgery header, then rotates the cookie.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/v1/auth/refresh" -H "Cookie: $cookie")" = 403
+          curl --fail -s -X POST "$base/api/v1/auth/refresh" -H "Cookie: $cookie" \
+            -H 'X-Requested-With: ci' -D /tmp/refresh-headers | jq -e '.label == "9000000002"'
+          new=$(grep -i '^set-cookie: airfone_refresh=' /tmp/refresh-headers | sed -E 's/^[Ss]et-[Cc]ookie: ([^;]*);.*/\1/')
+          test "$new" != "$cookie"
+          # Signing out ends the session for good.
+          curl --fail -s -X POST "$base/api/v1/auth/logout" -H "Cookie: $new" -H 'X-Requested-With: ci'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/v1/auth/refresh" \
+            -H "Cookie: $new" -H 'X-Requested-With: ci')" = 401
       - name: Logs on failure
         if: failure()
         run: docker logs airfone

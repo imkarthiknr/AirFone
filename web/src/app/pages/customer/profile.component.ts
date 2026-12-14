@@ -6,13 +6,14 @@ import { Customer, Notification } from '../../core/models';
 import { AccountService } from '../../core/services/account.service';
 import { ToastService } from '../../core/services/toast.service';
 import { FieldErrorComponent, applyServerErrors } from '../../shared/field-error.component';
+import { SignedInDevicesComponent } from '../../shared/signed-in-devices.component';
 import { strongPassword } from '../../shared/validators';
 import { matchPassword } from '../public/reset-password.component';
 
 /** Profile (the original cust-detail stub): details, edit, password and message inbox. */
 @Component({
   selector: 'app-profile',
-  imports: [ReactiveFormsModule, FieldErrorComponent, DatePipe],
+  imports: [ReactiveFormsModule, FieldErrorComponent, DatePipe, SignedInDevicesComponent],
   template: `
     <div class="container page">
       <h1>My profile</h1>
@@ -103,6 +104,8 @@ import { matchPassword } from '../public/reset-password.component';
             </div>
             <button type="submit" class="btn" [disabled]="savingPassword()">Update password</button>
           </form>
+
+          <app-signed-in-devices />
 
           <section class="card inbox">
             <h2>Messages</h2>
@@ -277,7 +280,7 @@ export class ProfileComponent {
       next: () => {
         this.savingPassword.set(false);
         this.password.reset();
-        this.toast.show('Password changed.');
+        this.toast.show('Password changed. Your other devices were signed out.');
       },
       error: (err) => {
         this.savingPassword.set(false);

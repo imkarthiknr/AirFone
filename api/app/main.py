@@ -1,10 +1,14 @@
 """AirFone API application factory."""
 
 import asyncio
+import base64
+import hashlib
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +19,8 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError, api_error_handler
 from app.api.routes import admin, auth, feedback, jobs, me, meta, plans
 from app.core import observability
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.ratelimit import RateLimiter
 from app.db.session import engine, get_db
 
 observability.setup_logging(get_settings())
@@ -59,6 +64,54 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     observability.shutdown()
 
 
+DOCS_PATHS = ("/docs", "/redoc")
+PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+
+_INLINE_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL)
+
+
+def inline_script_hashes(static_dir: str) -> list[str]:
+    """CSP hashes for the small inline scripts the Angular build writes into index.html.
+
+    The build inlines critical CSS and adds one line of script that switches the full
+    stylesheet on. Allowing that exact script by its hash keeps `script-src 'self'` strict.
+    """
+    index = Path(static_dir) / "index.html" if static_dir else None
+    if index is None or not index.is_file():
+        return []
+    html = index.read_text(encoding="utf-8")
+    return [
+        "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
+        for body in _INLINE_SCRIPT.findall(html)
+    ]
+
+
+def content_security_policy(settings: Settings) -> str:
+    """Only this origin may run scripts. Error reports may also go to Sentry, if set up."""
+    scripts = ["'self'", *inline_script_hashes(settings.static_dir)]
+    connect = ["'self'"]
+    if settings.sentry_dsn_web:
+        host = urlsplit(settings.sentry_dsn_web).hostname
+        if host:
+            connect.append(f"https://{host}")
+    return "; ".join(
+        (
+            "default-src 'self'",
+            f"script-src {' '.join(scripts)}",
+            # Angular sets component styles and some style bindings inline.
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data:",
+            "font-src 'self'",
+            f"connect-src {' '.join(connect)}",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+        )
+    )
+
+
 def _mount_web_app(app: FastAPI, static_dir: str) -> None:
     """Serve the built Angular app from the same origin (single-container hosting)."""
     root = Path(static_dir).resolve()
@@ -94,17 +147,34 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type", observability.REQUEST_ID_HEADER],
-        expose_headers=[observability.REQUEST_ID_HEADER],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Requested-With",
+            observability.REQUEST_ID_HEADER,
+        ],
+        expose_headers=[observability.REQUEST_ID_HEADER, "Retry-After"],
+        allow_credentials=True,  # the refresh cookie, when the web app runs on another origin
     )
+    app.state.rate_limiter = RateLimiter()
     app.add_exception_handler(ApiError, api_error_handler)
+
+    csp = content_security_policy(settings)
 
     @app.middleware("http")
     async def security_headers(request, call_next):
         response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("X-Frame-Options", "DENY")
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+        # The API docs load Swagger UI from a CDN, so they keep the browser's defaults.
+        if not request.url.path.startswith(DOCS_PATHS):
+            headers.setdefault("Content-Security-Policy", csp)
+        if request.url.scheme == "https":
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response
 
     # Added last so it runs first: every response, CORS and errors included, gets a request ID.

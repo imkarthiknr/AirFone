@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import CurrentAdmin, DbSession
+from app.api.deps import ClientInfo, CurrentAdmin, CurrentPrincipal, DbSession
 from app.api.errors import ApiError
 from app.core import demo
 from app.models import Customer, PlanCategory, TicketStatus
@@ -18,6 +18,7 @@ from app.schemas import (
     AdminRead,
     AdminStats,
     AdminTicketRead,
+    AuditEventRead,
     BillingReport,
     BillingReportRow,
     BillRead,
@@ -26,10 +27,14 @@ from app.schemas import (
     JobRunResult,
     NotificationRead,
     Page,
+    RecoveryCodes,
     TicketRespond,
+    TwoStepCode,
+    TwoStepDisable,
+    TwoStepSetup,
 )
 from app.services import admin as svc
-from app.services import billing, customers, jobs, support
+from app.services import audit, billing, customers, jobs, sessions, support, two_step
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -64,17 +69,125 @@ def me(admin: CurrentAdmin) -> AdminRead:
 
 
 @router.put("/me", response_model=AdminRead)
-def update_me(data: AdminProfileUpdate, admin: CurrentAdmin, db: DbSession) -> AdminRead:
+def update_me(
+    data: AdminProfileUpdate,
+    admin: CurrentAdmin,
+    principal: CurrentPrincipal,
+    db: DbSession,
+    client: ClientInfo,
+) -> AdminRead:
     if demo.demo_mode():
         raise ApiError(403, "The demo admin's login can't be changed.")
     try:
-        return AdminRead.model_validate(svc.update_profile(db, admin, data))
+        updated = svc.update_profile(db, admin, data)
+        if data.new_password:
+            # A new password signs out every other device.
+            sessions.revoke_all(db, "admin", admin.id, keep=principal.session_id)
+            audit.record(
+                db,
+                "password_changed",
+                client,
+                actor_type="admin",
+                actor_id=admin.id,
+                actor_label=admin.username,
+            )
+        return AdminRead.model_validate(updated)
     except svc.WrongPasswordError as exc:
         raise ApiError(
             400, "Current password is incorrect.", {"current_password": "Incorrect."}
         ) from exc
     except svc.UsernameTakenError as exc:
         raise ApiError(409, "That username is taken.", {"username": "Already taken."}) from exc
+
+
+# ---------- two-step sign-in ----------
+
+
+def _no_demo_two_step() -> None:
+    if demo.demo_mode():
+        # Turning it on would lock every other visitor out of the shared demo admin.
+        raise ApiError(403, "Two-step sign-in can't be turned on for the shared demo admin.")
+
+
+def _two_step_error(exc: two_step.TwoStepError) -> ApiError:
+    return ApiError(400, exc.detail, exc.fields)
+
+
+@router.post("/me/two-step/setup", response_model=TwoStepSetup)
+def two_step_setup(admin: CurrentAdmin, db: DbSession) -> TwoStepSetup:
+    """Start setup: scan the QR code with an authenticator app, then confirm a code."""
+    _no_demo_two_step()
+    try:
+        secret, uri, qr = two_step.start_setup(db, admin)
+    except two_step.TwoStepError as exc:
+        raise _two_step_error(exc) from exc
+    return TwoStepSetup(secret=secret, otpauth_uri=uri, qr_code=qr)
+
+
+@router.post("/me/two-step/confirm", response_model=RecoveryCodes)
+def two_step_confirm(
+    data: TwoStepCode,
+    admin: CurrentAdmin,
+    principal: CurrentPrincipal,
+    db: DbSession,
+    client: ClientInfo,
+) -> RecoveryCodes:
+    """Turn two-step sign-in on. The recovery codes are shown this once."""
+    _no_demo_two_step()
+    try:
+        codes = two_step.confirm(db, admin, data.code, client, principal.session_id)
+    except two_step.TwoStepError as exc:
+        raise _two_step_error(exc) from exc
+    return RecoveryCodes(recovery_codes=codes)
+
+
+@router.post("/me/two-step/disable", status_code=status.HTTP_204_NO_CONTENT)
+def two_step_disable(
+    data: TwoStepDisable, admin: CurrentAdmin, db: DbSession, client: ClientInfo
+) -> None:
+    try:
+        two_step.disable(db, admin, data.password, data.code, client)
+    except two_step.TwoStepError as exc:
+        raise _two_step_error(exc) from exc
+
+
+# ---------- security log ----------
+
+
+@router.get("/audit-events/actions")
+def audit_actions(_: CurrentAdmin) -> dict[str, str]:
+    """Every action the security log records, with its description."""
+    return audit.ACTIONS
+
+
+@router.get("/audit-events", response_model=Page[AuditEventRead])
+def audit_events(
+    _: CurrentAdmin,
+    db: DbSession,
+    action: str | None = None,
+    actor: str = "",
+    page: PageNo = 1,
+    size: PageSize = 25,
+) -> Page[AuditEventRead]:
+    """Sign-ins, failures, lock-outs and password changes, newest first."""
+    if action and action not in audit.ACTIONS:
+        raise ApiError(422, "Unknown action.", {"action": "Unknown action."})
+    items, total, pages = audit.search(db, action, actor, page, size)
+    return Page(
+        items=[
+            AuditEventRead.model_validate(e).model_copy(
+                update={
+                    "device": sessions.describe_device(e.user_agent) if e.user_agent else "",
+                    "description": audit.ACTIONS.get(e.action, e.action),
+                }
+            )
+            for e in items
+        ],
+        total=total,
+        page=page,
+        size=size,
+        pages=pages,
+    )
 
 
 @router.get("/stats", response_model=AdminStats)
@@ -140,7 +253,10 @@ def customer_update(
     customer = _customer_or_404(db, customer_id)
     if not data.is_active:
         _guard_demo_customer(customer)
-    return CustomerRead.model_validate(svc.update_customer(db, customer, data))
+    updated = svc.update_customer(db, customer, data)
+    if not data.is_active:
+        sessions.revoke_all(db, "customer", customer.id)  # a deactivated account signs out
+    return CustomerRead.model_validate(updated)
 
 
 @router.post("/customers/{customer_id}/password-reset", status_code=status.HTTP_202_ACCEPTED)
@@ -156,6 +272,7 @@ def customer_password_reset(customer_id: int, _: CurrentAdmin, db: DbSession) ->
 def customer_delete(customer_id: int, _: CurrentAdmin, db: DbSession) -> None:
     customer = _customer_or_404(db, customer_id)
     _guard_demo_customer(customer)
+    sessions.revoke_all(db, "customer", customer.id, commit=False)
     svc.delete_customer(db, customer)
 
 

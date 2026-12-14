@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     project_title: str = "AirFone API"
-    project_version: str = "2.3.0"
+    project_version: str = "2.4.0"
 
     # SQLite by default (zero setup); MySQL in Docker: mysql+pymysql://user:pass@db:3306/airfone;
     # Postgres for hosting (e.g. Neon): postgresql://user:pass@host/db?sslmode=require.
@@ -37,8 +37,27 @@ class Settings(BaseSettings):
 
     secret_key: str = Field(default="dev-only-insecure-secret-change-me", min_length=16)
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 120
+    # Access tokens are short-lived and kept in the browser's memory only. A refresh token in an
+    # httpOnly cookie keeps people signed in and is rotated on every use.
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 14
+    admin_session_hours: int = 12
     password_reset_expire_minutes: int = 30
+    # Send the refresh cookie over HTTPS only. Turn off only for plain-HTTP setups (tests).
+    cookie_secure: bool = True
+
+    # Brute-force protection: an account locks for `lockout_minutes` after this many wrong
+    # passwords in a row, and one IP address may fail this many sign-ins per window.
+    # 0 turns either off. Shared demo accounts never lock in demo mode.
+    lockout_threshold: int = 5
+    lockout_minutes: int = 15
+    login_failures_per_ip: int = 20
+    # Sign-ups and password-reset e-mails per IP address per window.
+    registrations_per_ip: int = 10
+    reset_requests_per_ip: int = 5
+    rate_limit_window_minutes: int = 15
+    # Audit events and expired sessions are deleted after this many days.
+    audit_retention_days: int = 90
 
     # Origins allowed to call the API from a browser (the Angular dev server by default).
     cors_origins: list[str] = ["http://localhost:4200"]

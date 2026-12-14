@@ -29,6 +29,7 @@ More screenshots are in [docs/screenshots](docs/screenshots).
 - **Plans:** 27 prepaid, postpaid and broadband plans, browsable by category.
 - **New connection:** registration with validation (including the Aadhaar checksum and an 18+ age check). A unique 10-digit mobile number is allocated and e-mailed.
 - **Login** by mobile number. **Forgot password** sends a one-time reset link that expires after 30 minutes.
+- **Signed-in devices:** see where you're signed in and sign out any of them. Changing your password signs out the others.
 - **Recharge** through a mock card gateway (Luhn check, expiry and CVV rules, test cards for approve and decline). Plans must match the connection type.
 - **Dashboard** with the current pack, days left, total spent and open complaints. **Bill history** has printable invoices.
 - **Usage meters** for data, calls and SMS against the current pack, with an SMS and e-mail at 80% and 100% of each allowance.
@@ -42,12 +43,15 @@ More screenshots are in [docs/screenshots](docs/screenshots).
 - **Customers:** search and filter, update name, connection type and active status, send a reset link, delete.
 - **Complaints:** filter open or resolved, reply by e-mail and resolve in one step.
 - **Bill generation:** bills by date range and type, with totals and CSV export.
-- **Feedback** list, **outbox** of every e-mail and SMS sent, and an **admin profile** page.
+- **Feedback** list, **outbox** of every e-mail and SMS sent, and an **admin profile** page with **two-step sign-in** (any authenticator app, with recovery codes).
+- **Security log** of sign-ins, failures, lockouts, password changes and other security events, with IP and device.
 - **Renewals and reminders** run every hour, and an admin can run them on demand.
 
 **Public demo mode** (`DEMO_MODE=true`) adds one-tap demo logins, a "simulate usage" panel to watch the meters and alerts move, and a banner explaining what resets. The demo accounts can't be locked out or deleted, and a nightly job puts them back to their starting state.
 
 **Observable in production:** every request has an ID that follows it through JSON logs, traces and error reports, and is shown to users as a support reference. OpenTelemetry traces and metrics (requests, SQL, sign-ups, recharges, revenue, renewals) go to Grafana Cloud, errors from the API and the browser go to Sentry, and a ready-made Grafana dashboard tracks two SLOs. All of it is optional and off by default; see [Observability](DEVELOPMENT.md#observability).
+
+**Secure sign-in:** short-lived access tokens kept in memory, renewed by a rotating refresh token in an `httpOnly` cookie, with reuse detection. Accounts lock after repeated wrong passwords, sign-ups and resets are rate-limited, and a content security policy and other security headers are set. CI audits dependencies and checks the headers and cookie on the deployed image. See [Security model](DEVELOPMENT.md#security-model).
 
 **Runs while the host sleeps:** renewals, expiry reminders and e-mail retries (with exponential backoff) run hourly from a GitHub Actions schedule that calls a token-protected jobs endpoint, as well as in-process while the app is awake. A database lock (Postgres advisory lock or MySQL named lock) keeps runs from overlapping.
 

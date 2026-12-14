@@ -3,6 +3,7 @@
 import os
 
 os.environ.setdefault("JOBS_INTERVAL_MINUTES", "0")  # no background jobs in tests
+os.environ.setdefault("COOKIE_SECURE", "false")  # the test client talks plain HTTP
 
 from collections.abc import Iterator
 from datetime import date

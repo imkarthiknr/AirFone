@@ -1,6 +1,6 @@
 [project]
 name = "airfone-api"
-version = "2.3.0"
+version = "2.4.0"
 description = "AirFone telecom self-service API: plans, registration, recharge, billing, support and admin."
 license = "MIT"
 authors = [{ name = "Karthik N R" }]
@@ -20,6 +20,7 @@ dependencies = [
     "sentry-sdk[fastapi]>=2.20",
     "opentelemetry-sdk>=1.30",
     "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "segno>=1.6",
 ]
 
 [dependency-groups]

@@ -184,3 +184,51 @@ test('guards and 404', async ({ page }) => {
   await page.goto('/does-not-exist');
   await expect(page.getByRole('heading', { name: /Page not found/ })).toBeVisible();
 });
+
+test('sign-in security: stays signed in across reloads, devices list, security log', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await page.getByLabel('Mobile number').fill('9000000005');
+  await page.getByLabel('Password').fill('airfone123');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  // The access token lives in memory only; a reload picks the session up from the cookie.
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('access_token');
+  await page.reload();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.goto('/profile');
+  const devices = page.locator('section', { hasText: "Where you're signed in" });
+  await expect(devices.getByText('This device')).toBeVisible();
+  // Sign-out ends the session on the server in the background; wait for it before moving on.
+  const signedOut = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/logout'));
+  await page.getByRole('button', { name: 'Log out' }).click();
+  expect((await signedOut).status()).toBe(204);
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/login\?returnUrl=%2Fdashboard/);
+
+  await page.getByLabel('Mobile number').fill('9000000005');
+  await page.getByLabel('Password').fill('not-the-password');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByRole('alert')).toContainText('Incorrect');
+
+  await page.goto('/admin/login');
+  await page.getByLabel('Username').fill('admin');
+  await page.getByLabel('Password').fill('admin12345');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await page
+    .getByRole('navigation', { name: 'Admin' })
+    .getByRole('link', { name: 'Security log' })
+    .click();
+  const failed = page.locator('tbody tr', { hasText: 'Wrong password' }).first();
+  await expect(failed).toContainText('9000000005');
+  await expect(page.locator('tbody tr', { hasText: 'Signed out' }).first()).toContainText(
+    '9000000005',
+  );
+  await page
+    .getByRole('navigation', { name: 'Admin' })
+    .getByRole('link', { name: 'Profile' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Set up two-step sign-in' })).toBeVisible();
+});

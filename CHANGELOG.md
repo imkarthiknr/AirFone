@@ -4,6 +4,25 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.4.0 - Unreleased
+
+Stronger sign-in: short sessions with rotating refresh tokens, a devices list, lockout and rate limits, two-step sign-in for admins, a security log and a content security policy.
+
+### Added
+
+- Sessions: 15-minute access tokens tied to a server-side session, renewed through a rotating refresh token in an `httpOnly`, `SameSite=Strict` cookie scoped to `/api/v1/auth`. Reusing an old refresh token ends that session. Customers stay signed in for 14 days, admins for 12 hours.
+- "Where you're signed in" on the customer and admin profiles, with the device, last activity and a button to sign out one session or all the others. Changing or resetting a password signs out the other devices.
+- Lockout after 5 wrong passwords for 15 minutes (`429` with `Retry-After`), and per-IP limits on failed logins, sign-ups and reset requests. Demo accounts are exempt in demo mode.
+- Two-step sign-in for admins with any authenticator app (TOTP, RFC 6238), a QR code, replay protection and 8 single-use recovery codes. Turning it on signs out the admin's other sessions.
+- A security log for admins (`GET /admin/audit-events`): sign-ins, failures, lockouts, rate limits, sign-outs, password changes and resets, two-step changes and refresh-token reuse, with IP and device. Entries and expired sessions are purged after `AUDIT_RETENTION_DAYS` by the scheduled jobs.
+- `Content-Security-Policy` (the build's one inline script allowed by its hash), `Cross-Origin-Opener-Policy`, `Permissions-Policy`, and `Strict-Transport-Security` on HTTPS.
+- CI: a dependency audit (`pip-audit` and `npm audit`), and security checks on the Render image for the headers, the cookie, rotation and sign-out.
+
+### Changed
+
+- The web app keeps the access token in memory only and restores the session from the refresh cookie on load. On a `401` it refreshes once and retries before signing out.
+- `ACCESS_TOKEN_EXPIRE_MINUTES` now defaults to 15 (was 120).
+
 ## 2.3.0 - Unreleased
 
 Observability: request IDs, structured logs, traces, metrics, error tracking and SLOs.
