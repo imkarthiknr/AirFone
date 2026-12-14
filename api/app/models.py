@@ -123,6 +123,8 @@ class Plan(Base):
     post_fup_speed: Mapped[str | None] = mapped_column(String(20))  # broadband only
     is_popular: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Family plans (postpaid): how many other AirFone numbers can share the pack. 0 = none.
+    family_members: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Payment(Base):
@@ -240,8 +242,75 @@ class UsageEvent(Base):
     bill_id: Mapped[int] = mapped_column(ForeignKey("bills.id", ondelete="CASCADE"), index=True)
     kind: Mapped[UsageKind] = mapped_column(_enum(UsageKind, "usage_kind"))
     amount: Mapped[int] = mapped_column(Integer)
+    # Of `amount`, the part taken from add-on data once the pack's own allowance ran out (MB).
+    addon_amount: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Who used it: the pack's owner or a family member sharing it (null on rows from before
+    # family plans, which are the owner's).
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL"), index=True
+    )
     used_on: Mapped[date] = mapped_column(Date, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AddonPack(Base):
+    """A data top-up that can be bought on top of a mobile pack. Valid until that pack ends."""
+
+    __tablename__ = "addon_packs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(40), unique=True)
+    data_mb: Mapped[int] = mapped_column(Integer)
+    price: Mapped[int] = mapped_column(Integer)  # whole rupees
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class AddonPurchase(Base):
+    """An add-on bought for one pack. Name, data and price are snapshotted like a bill's."""
+
+    __tablename__ = "addon_purchases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_no: Mapped[str] = mapped_column(String(24), unique=True)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), index=True
+    )
+    # The pack it tops up (the family owner's pack when a member buys it).
+    bill_id: Mapped[int] = mapped_column(ForeignKey("bills.id", ondelete="CASCADE"), index=True)
+    addon_id: Mapped[int | None] = mapped_column(ForeignKey("addon_packs.id", ondelete="SET NULL"))
+    payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"))
+    name: Mapped[str] = mapped_column(String(40))
+    data_mb: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    bill: Mapped[Bill] = relationship()
+    payment: Mapped[Payment | None] = relationship()
+
+
+class FamilyStatus(enum.StrEnum):
+    INVITED = "invited"
+    ACTIVE = "active"
+
+
+class FamilyMember(Base):
+    """A number sharing a family plan owner's pack. Each number is in at most one family."""
+
+    __tablename__ = "family_members"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), index=True
+    )
+    member_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), unique=True
+    )
+    status: Mapped[FamilyStatus] = mapped_column(_enum(FamilyStatus, "family_status"))
+    invited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    owner: Mapped[Customer] = relationship(foreign_keys=[owner_id])
+    member: Mapped[Customer] = relationship(foreign_keys=[member_id])
 
 
 class UsageAlert(Base):

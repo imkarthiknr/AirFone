@@ -150,7 +150,7 @@ test('customer: usage meters, best plan, auto-renew and plan compare', async ({ 
   await page.getByLabel('Password').fill('airfone123');
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByRole('heading', { name: 'Usage' })).toBeVisible();
-  await expect(page.getByRole('progressbar', { name: 'Data used' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Data used', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Best plan for you' })).toBeVisible();
   await expect(page.getByText(/Based on \d+ days of your usage/)).toBeVisible();
   await expect(page.getByText(/Next: Postpaid 400/)).toBeVisible();
@@ -174,6 +174,61 @@ test('customer: usage meters, best plan, auto-renew and plan compare', async ({ 
   await page.getByRole('button', { name: 'Find my plan' }).click();
   await page.getByRole('button', { name: 'Show my plan' }).click();
   await expect(page.getByRole('heading', { name: /(Your best|Closest) plan:/ })).toBeVisible();
+});
+
+async function logIn(page: Page, mobile: string) {
+  await page.goto('/login');
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByLabel('Password').fill('airfone123');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByRole('heading', { name: 'Usage', exact: true })).toBeVisible();
+}
+
+async function logOut(page: Page) {
+  const signedOut = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/logout'));
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await signedOut;
+}
+
+test('telecom: family plan, usage history and a data add-on', async ({ page }) => {
+  // Kavya owns a Family 999 that Arjun shares (seeded demo data).
+  await logIn(page, '9000000005');
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Family' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Family 999' })).toBeVisible();
+  await expect(page.getByText('1 of 3 places used')).toBeVisible();
+  await expect(page.getByRole('row', { name: /Arjun Iyer.*Sharing/ })).toBeVisible();
+  await page.getByLabel('Mobile number').fill('9000000004');
+  await page.getByRole('button', { name: 'Send invite' }).click();
+  await expect(page.getByText(/couldn't add that number/).first()).toBeVisible(); // prepaid
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Usage' }).click();
+  await expect(page.getByRole('img', { name: 'Data per day for the last 30 days' })).toBeVisible();
+  await page.getByRole('button', { name: '7 days' }).click();
+  await expect(page.getByRole('img', { name: 'Data per day for the last 7 days' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Calls' }).click();
+  await page.getByText('Show as a table').click();
+  await expect(page.locator('tbody tr')).toHaveCount(7);
+  await logOut(page);
+
+  // Arjun uses Kavya's pack.
+  await logIn(page, '9000000006');
+  await expect(page.getByText('Shared by Kavya Iyer')).toBeVisible();
+  await logOut(page);
+
+  // Asha tops up her daily pack.
+  await logIn(page, '9000000001');
+  await page.getByRole('link', { name: 'Add data' }).click();
+  await expect(page.getByRole('heading', { name: 'Data add-ons' })).toBeVisible();
+  await page.getByRole('radio', { name: /^6 GB/ }).click();
+  await expect(page.getByRole('heading', { name: 'Pay for 6GB add-on' })).toBeVisible();
+  await payWith(page, '4242 4242 4242 4242');
+  await expect(page.locator('.toast')).toContainText('6GB add-on added');
+  await expect(page.getByRole('row', { name: /6GB add-on/ })).toBeVisible();
+  await page.goto('/dashboard');
+  await expect(page.getByRole('progressbar', { name: 'Add-on data used' })).toBeVisible();
 });
 
 test('guards and 404', async ({ page }) => {

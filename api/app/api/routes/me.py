@@ -1,6 +1,8 @@
 """The signed-in customer's account."""
 
-from fastapi import APIRouter, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, status
 from sqlalchemy import select
 
 from app.api.deps import ClientInfo, CurrentCustomer, CurrentPrincipal, DbSession
@@ -10,11 +12,18 @@ from app.core import demo
 from app.models import Notification, PlanCategory, UsageKind
 from app.schemas import (
     AccountSummary,
+    AddonPackRead,
+    AddonPurchaseRead,
+    AddonPurchaseRequest,
+    AddonsRead,
     AutoRenewUpdate,
     BillRead,
     ChangePassword,
     CustomerProfileUpdate,
     CustomerRead,
+    FamilyAnswer,
+    FamilyInvite,
+    FamilyRead,
     MeterRead,
     MyRecommendation,
     NotificationRead,
@@ -22,10 +31,12 @@ from app.schemas import (
     TicketCreate,
     TicketRead,
     UsageCreate,
+    UsageDay,
+    UsageHistory,
     UsageRead,
     UsageRecorded,
 )
-from app.services import billing, customers, payments, support, usage
+from app.services import addons, billing, customers, family, payments, support, usage
 from app.services.recommend import Need, metrics, recommend
 
 router = APIRouter(prefix="/me", tags=["my account"])
@@ -33,9 +44,7 @@ router = APIRouter(prefix="/me", tags=["my account"])
 
 @router.get("", response_model=AccountSummary)
 def summary(customer: CurrentCustomer, db: DbSession) -> AccountSummary:
-    return AccountSummary.model_validate(
-        billing.account_summary(db, customer), from_attributes=True
-    )
+    return AccountSummary.model_validate(family.account_summary(db, customer), from_attributes=True)
 
 
 @router.put("/profile", response_model=CustomerRead)
@@ -81,6 +90,11 @@ def my_bill(bill_id: int, customer: CurrentCustomer, db: DbSession) -> BillRead:
 @router.post("/recharges", response_model=BillRead, status_code=status.HTTP_201_CREATED)
 def recharge(data: RechargeRequest, customer: CurrentCustomer, db: DbSession) -> BillRead:
     """Buy a plan: validates the plan type, takes a (mock) card payment and issues a bill."""
+    owner = family.shared_owner(db, customer)
+    if owner is not None:
+        raise ApiError(
+            409, f"You share {owner.name}'s family plan. Leave the family to recharge yourself."
+        )
     try:
         bill = billing.recharge(db, customer, data.plan_id, data.card, auto_renew=data.auto_renew)
     except billing.PlanNotAvailableError as exc:
@@ -122,6 +136,8 @@ def my_notifications(customer: CurrentCustomer, db: DbSession) -> list[Notificat
 @router.put("/auto-renew", response_model=CustomerRead)
 def auto_renew(data: AutoRenewUpdate, customer: CurrentCustomer, db: DbSession) -> CustomerRead:
     """Turn auto-renew off, or back on if a card from an earlier recharge is on file."""
+    if data.enabled and family.shared_owner(db, customer) is not None:
+        raise ApiError(409, "Your family plan's owner renews the pack you share.")
     try:
         return CustomerRead.model_validate(billing.set_auto_renew(db, customer, data.enabled))
     except billing.NoMandateError as exc:
@@ -131,7 +147,7 @@ def auto_renew(data: AutoRenewUpdate, customer: CurrentCustomer, db: DbSession) 
 
 
 def _usage_read(db: DbSession, customer) -> UsageRead:
-    bill = billing.active_bill(db, customer)
+    bill = family.pack_for(db, customer).bill
     return UsageRead(
         bill=BillRead.model_validate(bill) if bill else None,
         meters=[MeterRead.model_validate(m) for m in usage.meters(db, bill)] if bill else [],
@@ -156,7 +172,7 @@ def simulate_usage(data: UsageCreate, customer: CurrentCustomer, db: DbSession) 
     if data.amount > usage.MAX_SIMULATED[data.kind]:
         limit = usage.MAX_SIMULATED[data.kind]
         raise ApiError(422, f"At most {limit} at a time.", {"amount": f"At most {limit}."})
-    bill = billing.active_bill(db, customer)
+    bill = family.pack_for(db, customer).bill
     if bill is None:
         raise ApiError(409, "You don't have an active pack. Recharge first.")
     try:
@@ -166,11 +182,107 @@ def simulate_usage(data: UsageCreate, customer: CurrentCustomer, db: DbSession) 
     return UsageRecorded(**_usage_read(db, customer).model_dump(), alerts=alerts)
 
 
+@router.get("/usage/history", response_model=UsageHistory)
+def my_usage_history(
+    customer: CurrentCustomer,
+    db: DbSession,
+    days: Annotated[int, Query(ge=7, le=90)] = 30,
+) -> UsageHistory:
+    """Your own data, calls and SMS per day (oldest first, days without usage as zeros).
+
+    On a family plan this is your usage only, not the whole family's.
+    """
+    return UsageHistory(days=[UsageDay(**d) for d in usage.history(db, customer, days)])
+
+
+# ---------- add-ons ----------
+
+
+@router.get("/addons", response_model=AddonsRead)
+def my_addons(customer: CurrentCustomer, db: DbSession) -> AddonsRead:
+    """Data add-ons you can buy for the pack in use, and the ones you've bought."""
+    return AddonsRead(
+        packs=[AddonPackRead.model_validate(p) for p in addons.list_packs(db)],
+        can_top_up=addons.can_top_up(family.pack_for(db, customer).bill),
+        purchases=[AddonPurchaseRead.model_validate(p) for p in addons.purchases_for(db, customer)],
+    )
+
+
+@router.post("/addons", response_model=AddonPurchaseRead, status_code=status.HTTP_201_CREATED)
+def buy_addon(
+    data: AddonPurchaseRequest, customer: CurrentCustomer, db: DbSession
+) -> AddonPurchaseRead:
+    """Buy a data add-on for the pack in use. It's used once the pack's own data runs out."""
+    try:
+        return AddonPurchaseRead.model_validate(addons.buy(db, customer, data.addon_id, data.card))
+    except addons.AddonError as exc:
+        raise ApiError(exc.status, exc.message) from exc
+    except payments.PaymentError as exc:
+        db.rollback()
+        fields = {exc.field: exc.message} if exc.field else None
+        raise ApiError(402, exc.message, fields) from exc
+
+
+# ---------- family plans ----------
+
+
+def _family_error(exc: family.FamilyError) -> ApiError:
+    return ApiError(exc.status, exc.message, {exc.field: exc.message} if exc.field else None)
+
+
+@router.get("/family", response_model=FamilyRead)
+def my_family(customer: CurrentCustomer, db: DbSession) -> FamilyRead:
+    """Your family plan: who shares your pack, or whose pack you share or are invited to."""
+    return FamilyRead.model_validate(family.overview(db, customer))
+
+
+@router.post("/family/invites", response_model=FamilyRead, status_code=status.HTTP_201_CREATED)
+def invite_to_family(data: FamilyInvite, customer: CurrentCustomer, db: DbSession) -> FamilyRead:
+    """Invite an AirFone postpaid number to share your Family plan."""
+    try:
+        family.invite(db, customer, data.mobile_no)
+    except family.FamilyError as exc:
+        raise _family_error(exc) from exc
+    return FamilyRead.model_validate(family.overview(db, customer))
+
+
+@router.post("/family/answer", response_model=FamilyRead)
+def answer_family_invite(
+    data: FamilyAnswer, customer: CurrentCustomer, db: DbSession
+) -> FamilyRead:
+    """Accept or decline a family invite. Accepting turns your own auto-renew off."""
+    try:
+        family.respond(db, customer, data.accept)
+    except family.FamilyError as exc:
+        raise _family_error(exc) from exc
+    return FamilyRead.model_validate(family.overview(db, customer))
+
+
+@router.delete("/family", response_model=FamilyRead)
+def leave_family(customer: CurrentCustomer, db: DbSession) -> FamilyRead:
+    """Stop sharing someone's family plan (or cancel an invite you haven't answered)."""
+    try:
+        family.leave(db, customer)
+    except family.FamilyError as exc:
+        raise _family_error(exc) from exc
+    return FamilyRead.model_validate(family.overview(db, customer))
+
+
+@router.delete("/family/members/{member_id}", response_model=FamilyRead)
+def remove_family_member(member_id: int, customer: CurrentCustomer, db: DbSession) -> FamilyRead:
+    """Remove someone from your family plan, or withdraw their invite."""
+    try:
+        family.remove(db, customer, member_id)
+    except family.FamilyError as exc:
+        raise _family_error(exc) from exc
+    return FamilyRead.model_validate(family.overview(db, customer))
+
+
 @router.get("/recommendation", response_model=MyRecommendation)
 def my_recommendation(customer: CurrentCustomer, db: DbSession) -> MyRecommendation:
     """The cheapest plan that covers the last 30 days of usage, with 20% headroom."""
     averages, days = usage.daily_averages(db, customer)
-    current = billing.active_bill(db, customer)
+    current = family.pack_for(db, customer).bill
     current_plan = billing.get_plan(db, current.plan_id) if current and current.plan_id else None
     result = MyRecommendation(
         days_of_history=days,

@@ -92,7 +92,7 @@ def test_nightly_reset_restores_demo_accounts_and_keeps_real_customers(
     assert asha.name == "Asha Verma"
     assert db.scalar(select(func.count(Ticket.id))) == tickets_before - 1
     assert db.scalar(select(Customer).where(Customer.mobile_no == real["mobile_no"]))
-    assert db.scalar(select(func.count(Customer.id))) == 6
+    assert db.scalar(select(func.count(Customer.id))) == 7
     # Seeded feedback is replaced, not duplicated.
     assert db.scalar(select(func.count(Feedback.id))) == 3
 
@@ -107,9 +107,9 @@ def test_reset_is_ignored_outside_demo_mode(client, db, settings_env):
 
 def test_demo_seed_ignores_real_customers(db, register):
     register(email="first.real@example.com")
-    assert seed_demo(db) == 5
-    assert reset_demo_data(db) == 5
-    assert db.scalar(select(func.count(Customer.id))) == 6
+    assert seed_demo(db) == 6
+    assert reset_demo_data(db) == 6
+    assert db.scalar(select(func.count(Customer.id))) == 7
     assert db.scalar(select(func.count(Bill.id))) >= 5
 
 

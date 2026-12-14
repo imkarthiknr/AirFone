@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core import observability
 from app.core.config import get_settings
 from app.models import Bill, Customer, Payment, Plan
+from app.services import family
 from app.services.billing import describe_benefits, latest_bill
 from app.services.notifications import notify
 
@@ -120,7 +121,11 @@ def _remind(db: Session, customer: Customer, last: Bill, today: date) -> bool:
 def run(db: Session, today: date | None = None) -> JobResult:
     today = today or date.today()
     result = JobResult()
+    # A family member's pack is the owner's, so their own renewals and reminders pause.
+    sharing = family.sharing_members(db)
     for customer in db.scalars(select(Customer).where(Customer.is_active.is_(True))).all():
+        if customer.id in sharing:
+            continue
         last = latest_bill(db, customer)
         if last is None:
             continue

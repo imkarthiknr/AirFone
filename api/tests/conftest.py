@@ -19,7 +19,7 @@ import app.models  # noqa: F401
 from app.db.base import Base
 from app.db.session import get_db, make_engine
 from app.main import create_app
-from app.seed import seed_plans
+from app.seed import seed_addons, seed_plans
 from app.services import admin as admin_service
 
 VALID_AADHAAR = "2345 6789 0124"
@@ -58,6 +58,7 @@ def db(engine: Engine) -> Iterator[Session]:
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
     seed_plans(session)
+    seed_addons(session)
     try:
         yield session
     finally:

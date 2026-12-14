@@ -226,7 +226,7 @@ def test_meta_hides_demo_logins_outside_demo_mode(client):
     from app.core.config import get_settings
 
     assert client.get("/api/v1/meta").json() == {
-        "version": "2.4.0",
+        "version": "2.5.0",
         "demo_mode": False,
         "persistent_storage": get_settings().persistent_storage,
         "sentry_dsn": None,
@@ -246,6 +246,7 @@ def test_demo_accounts_cannot_be_locked(client, demo_mode, db, admin_headers):
         "9000000001",
         "9000000002",
         "9000000003",
+        "9000000005",
     ]
     login = client.post(
         "/api/v1/auth/login", json={"mobile_no": "9000000001", "password": "airfone123"}

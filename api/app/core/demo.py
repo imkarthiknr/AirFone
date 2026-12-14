@@ -8,7 +8,14 @@ passwords, can't be deactivated or deleted, and the demo admin's login can't be 
 from app.core.config import get_settings
 
 DEMO_PASSWORD = "airfone123"
-DEMO_MOBILES = ("9000000001", "9000000002", "9000000003", "9000000004", "9000000005")
+DEMO_MOBILES = (
+    "9000000001",
+    "9000000002",
+    "9000000003",
+    "9000000004",
+    "9000000005",
+    "9000000006",
+)
 # The seeded demo e-mails (customers and sample feedback), reserved so a sign-up can't take
 # one and block the nightly reset.
 DEMO_EMAILS = (
@@ -17,6 +24,7 @@ DEMO_EMAILS = (
     "leela@example.com",
     "imran@example.com",
     "kavya@example.com",
+    "arjun@example.com",
     "visitor@example.com",
 )
 

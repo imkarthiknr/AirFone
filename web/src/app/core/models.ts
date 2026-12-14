@@ -17,6 +17,8 @@ export interface Plan {
   speed: string | null;
   post_fup_speed: string | null;
   is_popular: boolean;
+  /** Family plans: how many other AirFone postpaid numbers can share the pack. */
+  family_members?: number;
   /** Price divided by validity, in rupees. */
   cost_per_day: number;
   /** null when data is unlimited. */
@@ -100,6 +102,9 @@ export interface AccountSummary {
   total_spent: number;
   recharge_count: number;
   open_tickets: number;
+  family_role?: FamilyRole;
+  /** The family plan owner's name, when the pack in use is shared from them. */
+  shared_by?: string | null;
 }
 
 export interface Ticket {
@@ -181,8 +186,9 @@ export interface Meter {
   label: string;
   /** MB for data, minutes for calls, messages for SMS. */
   unit: string;
-  /** Daily allowances reset at midnight; the rest count over the whole pack. */
-  period: 'today' | 'pack';
+  /** Daily allowances reset at midnight; the rest count over the whole pack. Add-on data is
+   * used once the pack's own data runs out. */
+  period: 'today' | 'pack' | 'addon';
   used: number;
   /** null when unlimited. */
   limit: number | null;
@@ -287,4 +293,59 @@ export interface AuditEvent {
   device: string;
   detail: string;
   description: string;
+}
+
+/** One day of the customer's own usage (zeros on days without any). */
+export interface UsageDay {
+  /** ISO date. */
+  day: string;
+  data_mb: number;
+  call_min: number;
+  sms: number;
+}
+
+export interface AddonPack {
+  id: number;
+  name: string;
+  data_mb: number;
+  price: number;
+}
+
+export interface AddonPurchase {
+  id: number;
+  invoice_no: string;
+  name: string;
+  data_mb: number;
+  amount: number;
+  created_at: string;
+}
+
+export interface Addons {
+  packs: AddonPack[];
+  /** False with no active pack, or when its data is unlimited. */
+  can_top_up: boolean;
+  purchases: AddonPurchase[];
+}
+
+export type FamilyRole = 'owner' | 'member' | 'invited' | 'none';
+
+export interface FamilyMember {
+  id: number;
+  name: string;
+  mobile_no: string;
+  status: 'owner' | 'invited' | 'active';
+  joined_at: string | null;
+  /** Data used on the current pack, in MB. */
+  data_used_mb: number;
+}
+
+export interface Family {
+  role: FamilyRole;
+  owner_name: string | null;
+  plan_name: string | null;
+  /** False when the owner's current pack isn't a family plan. */
+  pack_active: boolean;
+  /** How many members the owner's plan can share with. */
+  slots: number;
+  members: FamilyMember[];
 }

@@ -1,6 +1,6 @@
 {
   "name": "airfone",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "AirFone telecom self-service portal: Angular web app + FastAPI API + MySQL.",
   "private": true,
   "scripts": {

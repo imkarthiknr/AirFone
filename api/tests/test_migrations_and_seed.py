@@ -32,11 +32,11 @@ def test_seed_is_idempotent(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 's.db'}")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        assert seed_plans(db) == 27
+        assert seed_plans(db) == 29  # 27 original plans and 2 Family plans
         assert seed_admin(db) == "admin"
-        assert seed_demo(db) == 5
+        assert seed_demo(db) == 6
         assert (seed_plans(db), seed_admin(db), seed_demo(db)) == (0, None, 0)
-        assert db.scalar(select(func.count(Plan.id))) == 27
+        assert db.scalar(select(func.count(Plan.id))) == 29
         assert db.scalar(select(func.count(Admin.id))) == 1
-        assert db.scalar(select(func.count(Customer.id))) == 5
+        assert db.scalar(select(func.count(Customer.id))) == 6
         assert db.scalar(select(func.count(Bill.id))) >= 5

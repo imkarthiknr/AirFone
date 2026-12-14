@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/).
 
+## 2.5.0 - Unreleased
+
+Telecom features: data add-ons, family plans and usage history.
+
+### Added
+
+- Data add-ons (`GET/POST /me/addons`): 1, 6, 12 and 50 GB top-ups for the pack in use, paid through the same card gateway, with an invoice, a receipt by e-mail and SMS, and a revenue metric. Add-on data is used only once the pack's own data runs out, has its own meter and alerts, and lasts until the pack ends. Unlimited packs can't take one.
+- Family plans: Family 699 (105 GB, 2 more numbers) and Family 999 (190 GB, 3 more numbers). The owner invites other active postpaid numbers (`POST /me/family/invites`); they accept or decline (`POST /me/family/answer`) and can leave (`DELETE /me/family`). Members use the owner's pack, see who shares it with them, and don't recharge or auto-renew while they share. The owner sees each person's data use and can remove anyone (`DELETE /me/family/members/{id}`). Deactivating a customer or moving them off postpaid ends their family links.
+- Usage history (`GET /me/usage/history?days=`): daily data, calls and SMS for 7 to 90 days, zero-filled, shown as a bar chart with totals, the daily average, the busiest day and a table view.
+- Web: Add-ons, Family and Usage pages, links from the dashboard and the usage meters, and a shared card form used by recharges and add-ons.
+- Demo: a family plan owner (`9000000005`) and member (`9000000006`), 30 days of usage for every demo account, and an add-on on `9000000001`.
+
 ## 2.4.0 - Unreleased
 
 Stronger sign-in: short sessions with rotating refresh tokens, a devices list, lockout and rate limits, two-step sign-in for admins, a security log and a content security policy.

@@ -1,18 +1,22 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { API_URL } from '../api';
 import {
   AccountSummary,
+  AddonPurchase,
+  Addons,
   Bill,
   CardDetails,
   Customer,
+  Family,
   MyRecommendation,
   Notification,
   RegisterRequest,
   Satisfaction,
   Ticket,
   Usage,
+  UsageDay,
   UsageKind,
   UsageRecorded,
 } from '../models';
@@ -94,6 +98,43 @@ export class AccountService {
   /** Demo server only: add usage to the current pack. */
   addUsage(kind: UsageKind, amount: number): Observable<UsageRecorded> {
     return this.http.post<UsageRecorded>(`${this.api}/me/usage`, { kind, amount });
+  }
+
+  /** The customer's own daily usage, oldest first (7 to 90 days). */
+  usageHistory(days = 30): Observable<UsageDay[]> {
+    return this.http
+      .get<{ days: UsageDay[] }>(`${this.api}/me/usage/history`, { params: { days } })
+      .pipe(map((r) => r.days));
+  }
+
+  addons(): Observable<Addons> {
+    return this.http.get<Addons>(`${this.api}/me/addons`);
+  }
+
+  buyAddon(addonId: number, card: CardDetails): Observable<AddonPurchase> {
+    return this.http.post<AddonPurchase>(`${this.api}/me/addons`, { addon_id: addonId, card });
+  }
+
+  family(): Observable<Family> {
+    return this.http.get<Family>(`${this.api}/me/family`);
+  }
+
+  inviteToFamily(mobileNo: string): Observable<Family> {
+    return this.http.post<Family>(`${this.api}/me/family/invites`, { mobile_no: mobileNo });
+  }
+
+  answerFamilyInvite(accept: boolean): Observable<Family> {
+    return this.http.post<Family>(`${this.api}/me/family/answer`, { accept });
+  }
+
+  /** Leave a family plan, or cancel an invite. */
+  leaveFamily(): Observable<Family> {
+    return this.http.delete<Family>(`${this.api}/me/family`);
+  }
+
+  /** Owner only: remove a member or withdraw their invite. */
+  removeFamilyMember(memberId: number): Observable<Family> {
+    return this.http.delete<Family>(`${this.api}/me/family/members/${memberId}`);
   }
 
   recommendation(): Observable<MyRecommendation> {

@@ -14,6 +14,7 @@ _DEMO_LOGINS = [
     ("Prepaid customer", "9000000001", PlanCategory.PREPAID),
     ("Postpaid customer", "9000000002", PlanCategory.POSTPAID),
     ("Broadband customer", "9000000003", PlanCategory.BROADBAND),
+    ("Family plan owner", "9000000005", PlanCategory.POSTPAID),
 ]
 
 
