@@ -26,6 +26,8 @@ import { LogoComponent } from '../shared/logo.component';
           @if (auth.isCustomer()) {
             <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
             <a routerLink="/plans" routerLinkActive="active">Plans</a>
+            <a routerLink="/usage" routerLinkActive="active">Usage</a>
+            <a routerLink="/family" routerLinkActive="active">Family</a>
             <a routerLink="/history" routerLinkActive="active">Bills</a>
             <a routerLink="/help" routerLinkActive="active">Help</a>
             <a routerLink="/profile" routerLinkActive="active">Profile</a>

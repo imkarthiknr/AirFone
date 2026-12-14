@@ -11,6 +11,7 @@ import { PublicLayoutComponent } from './layout/public-layout.component';
  *   /Dashboard, /Bill + /Payment, /History → /dashboard, /recharge/:planId, /history
  *   /Help, /Help/Support, /Feedback → /help, /help/support, /feedback
  *   /AdminLogin, /AdminDashboard, /AdminCustomerDetails, /AdminCustomerUpdate/:mobileno,
+ *   (new in 2.5) /addons, /usage, /family
  *   /AdminBill, /AdminComplaint, /AdminComplaintRespond/:id, /AdminProfile → /admin/…
  */
 export const routes: Routes = [
@@ -182,6 +183,27 @@ export const routes: Routes = [
         canActivate: [customerGuard],
         loadComponent: () =>
           import('./pages/customer/history.component').then((m) => m.HistoryComponent),
+      },
+      {
+        path: 'addons',
+        title: 'Data add-ons · AirFone',
+        canActivate: [customerGuard],
+        loadComponent: () =>
+          import('./pages/customer/addons.component').then((m) => m.AddonsComponent),
+      },
+      {
+        path: 'usage',
+        title: 'Usage history · AirFone',
+        canActivate: [customerGuard],
+        loadComponent: () =>
+          import('./pages/customer/usage-history.component').then((m) => m.UsageHistoryComponent),
+      },
+      {
+        path: 'family',
+        title: 'Family plan · AirFone',
+        canActivate: [customerGuard],
+        loadComponent: () =>
+          import('./pages/customer/family.component').then((m) => m.FamilyComponent),
       },
       {
         path: 'profile',

@@ -1,7 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, computed, inject, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, map, of, switchMap } from 'rxjs';
 import { errorMessage, fieldErrors } from '../../core/http-error';
@@ -9,8 +9,12 @@ import { AccountSummary, Plan } from '../../core/models';
 import { AccountService } from '../../core/services/account.service';
 import { PlansService } from '../../core/services/plans.service';
 import { ToastService } from '../../core/services/toast.service';
-import { FieldErrorComponent, applyServerErrors } from '../../shared/field-error.component';
-import { cardBrand, cardNumberValidator, digitsOnly, notExpired } from '../../shared/validators';
+import {
+  CardFieldsComponent,
+  buildCardForm,
+  cardDetails,
+} from '../../shared/card-fields.component';
+import { applyServerErrors } from '../../shared/field-error.component';
 
 /**
  * Recharge: the original Bill (confirm number + amount) and Payment (card) pages in one flow.
@@ -19,7 +23,7 @@ import { cardBrand, cardNumberValidator, digitsOnly, notExpired } from '../../sh
  */
 @Component({
   selector: 'app-recharge',
-  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, FieldErrorComponent],
+  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, CardFieldsComponent],
   template: `
     <div class="container page">
       <a routerLink="/plans" class="small">← Back to plans</a>
@@ -66,66 +70,7 @@ import { cardBrand, cardNumberValidator, digitsOnly, notExpired } from '../../sh
 
           <form class="card" [formGroup]="form" (ngSubmit)="pay()" novalidate>
             <h2>Payment</h2>
-            <p class="alert info small">
-              Demo gateway: use <b class="mono">4242 4242 4242 4242</b> to succeed or
-              <b class="mono">4000 0000 0000 0002</b> to see a decline. Any future expiry, any CVV.
-            </p>
-            <div class="field">
-              <label for="cardholder">Name on card</label>
-              <input id="cardholder" formControlName="cardholder_name" autocomplete="cc-name" />
-              <app-field-error [control]="form.controls.cardholder_name" />
-            </div>
-            <div class="field">
-              <label for="number"
-                >Card number
-                @if (brand()) {
-                  <span class="badge">{{ brand() }}</span>
-                }
-              </label>
-              <input
-                id="number"
-                formControlName="number"
-                inputmode="numeric"
-                autocomplete="cc-number"
-                placeholder="1234 5678 9012 3456"
-                (input)="formatNumber()"
-              />
-              <app-field-error [control]="form.controls.number" />
-            </div>
-            <div class="grid-3">
-              <div class="field">
-                <label for="exp_month">Exp. month</label>
-                <select id="exp_month" formControlName="exp_month" autocomplete="cc-exp-month">
-                  <option value="">Month</option>
-                  @for (m of months; track m.value) {
-                    <option [value]="m.value">{{ m.label }}</option>
-                  }
-                </select>
-                <app-field-error [control]="form.controls.exp_month" />
-              </div>
-              <div class="field">
-                <label for="exp_year">Exp. year</label>
-                <select id="exp_year" formControlName="exp_year" autocomplete="cc-exp-year">
-                  <option value="">Year</option>
-                  @for (y of years; track y) {
-                    <option [value]="y">{{ y }}</option>
-                  }
-                </select>
-                <app-field-error [control]="form.controls.exp_year" />
-              </div>
-              <div class="field">
-                <label for="cvv">CVV</label>
-                <input
-                  id="cvv"
-                  formControlName="cvv"
-                  inputmode="numeric"
-                  autocomplete="cc-csc"
-                  type="password"
-                  maxlength="4"
-                />
-                <app-field-error [control]="form.controls.cvv" patternMessage="3 or 4 digits." />
-              </div>
-            </div>
+            <app-card-fields [form]="form.controls.card" />
             <label class="renew">
               <input type="checkbox" formControlName="auto_renew" />
               <span>
@@ -133,9 +78,6 @@ import { cardBrand, cardNumberValidator, digitsOnly, notExpired } from '../../sh
                 off any time from your dashboard.
               </span>
             </label>
-            @if (form.hasError('expired') && form.controls.exp_year.touched) {
-              <p class="field-error" role="alert">This card has expired.</p>
-            }
             @if (error(); as e) {
               <p class="alert error" role="alert">{{ e }}</p>
             }
@@ -254,56 +196,24 @@ export class RechargeComponent {
 
   protected readonly paying = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly brand = signal('');
-  protected readonly months = Array.from({ length: 12 }, (_, i) => ({
-    value: String(i + 1),
-    label:
-      new Date(2000, i, 1).toLocaleString('en', { month: 'short' }) +
-      ` (${String(i + 1).padStart(2, '0')})`,
-  }));
-  protected readonly years = Array.from({ length: 12 }, (_, i) =>
-    String(new Date().getFullYear() + i),
-  );
-
-  protected readonly form = inject(NonNullableFormBuilder).group(
-    {
-      cardholder_name: ['', [Validators.required, Validators.minLength(2)]],
-      number: ['', [Validators.required, cardNumberValidator]],
-      exp_month: ['', Validators.required],
-      exp_year: ['', Validators.required],
-      cvv: ['', [Validators.required, Validators.pattern(/^\d{3,4}$/)]],
-      auto_renew: [false],
-    },
-    { validators: notExpired },
-  );
-
-  protected formatNumber(): void {
-    const c = this.form.controls.number;
-    const digits = digitsOnly(c.value).slice(0, 19);
-    const grouped = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
-    if (grouped !== c.value) c.setValue(grouped, { emitEvent: false });
-    this.brand.set(cardBrand(digits));
-  }
+  private readonly fb = inject(NonNullableFormBuilder);
+  protected readonly form = this.fb.group({
+    card: buildCardForm(this.fb),
+    auto_renew: [false],
+  });
 
   protected pay(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
     }
-    const v = this.form.getRawValue();
     this.paying.set(true);
     this.error.set(null);
     this.accountService
       .recharge(
         this.plan()!.id,
-        {
-          cardholder_name: v.cardholder_name,
-          number: digitsOnly(v.number),
-          exp_month: Number(v.exp_month),
-          exp_year: Number(v.exp_year),
-          cvv: v.cvv,
-        },
-        v.auto_renew,
+        cardDetails(this.form.controls.card),
+        this.form.getRawValue().auto_renew,
       )
       .subscribe({
         next: (bill) => {
@@ -312,7 +222,7 @@ export class RechargeComponent {
         },
         error: (err) => {
           this.paying.set(false);
-          applyServerErrors(this.form, fieldErrors(err));
+          applyServerErrors(this.form.controls.card, fieldErrors(err));
           this.error.set(errorMessage(err));
         },
       });

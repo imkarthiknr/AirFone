@@ -32,6 +32,13 @@ import { UsageMetersComponent } from './usage-meters.component';
           <a class="btn" [routerLink]="['/plans', s.customer.connection_type]">Recharge now</a>
         </div>
 
+        @if (s.family_role === 'invited') {
+          <p class="alert info expiry" role="status">
+            You're invited to share a family plan.
+            <a routerLink="/family">See the invite</a>
+          </p>
+        }
+
         @if (expiryWarning(); as w) {
           <p class="alert info expiry" role="status">
             {{ w }}
@@ -48,6 +55,11 @@ import { UsageMetersComponent } from './usage-meters.component';
             @if (s.active_bill; as b) {
               <div class="value">{{ b.plan_name }}</div>
               <div class="small">{{ b.benefits }}</div>
+              @if (s.shared_by) {
+                <div class="small">
+                  Shared by {{ s.shared_by }} · <a routerLink="/family">Family</a>
+                </div>
+              }
               <div class="small">
                 @if (s.days_left === 0) {
                   <b>Expires today</b>
@@ -95,7 +107,12 @@ import { UsageMetersComponent } from './usage-meters.component';
             <app-plan-advice />
             <section class="card" aria-labelledby="renew-h">
               <h2 id="renew-h">Auto-renew</h2>
-              @if (s.customer.autopay_card_last4) {
+              @if (s.shared_by) {
+                <p class="muted">
+                  {{ s.shared_by }} pays for and renews the family plan you share. Your own
+                  auto-renew stays off while you're in their family.
+                </p>
+              } @else if (s.customer.autopay_card_last4) {
                 <label class="toggle">
                   <input
                     type="checkbox"
@@ -127,11 +144,15 @@ import { UsageMetersComponent } from './usage-meters.component';
           <a class="card" [routerLink]="['/plans', s.customer.connection_type]"
             ><span aria-hidden="true">⚡</span>Recharge</a
           >
+          <a class="card" routerLink="/addons"><span aria-hidden="true">➕</span>Data add-ons</a>
+          <a class="card" routerLink="/usage"><span aria-hidden="true">📊</span>Usage history</a>
+          <a class="card" routerLink="/family"><span aria-hidden="true">👨‍👩‍👧</span>Family plan</a>
           <a class="card" routerLink="/history"><span aria-hidden="true">🧾</span>Bill history</a>
           <a class="card" routerLink="/help/support"
             ><span aria-hidden="true">🛟</span>Raise a complaint</a
           >
           <a class="card" routerLink="/profile"><span aria-hidden="true">👤</span>My profile</a>
+          <a class="card" routerLink="/help"><span aria-hidden="true">💬</span>Help</a>
         </div>
       } @else if (!error()) {
         <p class="muted">Loading your account…</p>
@@ -254,7 +275,13 @@ export class DashboardComponent {
   /** Shown when the pack ends within 3 days and nothing will follow it. */
   protected readonly expiryWarning = computed(() => {
     const s = this.summary();
-    if (!s?.active_bill || s.queued_bill || s.customer.auto_renew || s.days_left === null) {
+    if (
+      !s?.active_bill ||
+      s.shared_by ||
+      s.queued_bill ||
+      s.customer.auto_renew ||
+      s.days_left === null
+    ) {
       return null;
     }
     if (s.days_left > 3) return null;
@@ -273,8 +300,8 @@ export class DashboardComponent {
     },
     {
       icon: '🧾',
-      title: 'Exclusive postpaid',
-      text: 'Annual plans up to 200GB with unlimited calls and SMS. One bill, zero hassle.',
+      title: 'Family plans',
+      text: 'Share one postpaid pack with up to 3 more AirFone numbers. One bill, zero hassle.',
       cta: 'Postpaid plans',
       link: '/plans/postpaid',
     },

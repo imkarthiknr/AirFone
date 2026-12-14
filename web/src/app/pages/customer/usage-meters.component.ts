@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/http-error';
 import { Meter, Usage, UsageKind } from '../../core/models';
 import { AccountService } from '../../core/services/account.service';
@@ -23,6 +24,7 @@ export function formatAmount(value: number, unit: string): string {
 /** Data, calls and SMS used against the current pack, with 80% / 100% alerts. */
 @Component({
   selector: 'app-usage-meters',
+  imports: [RouterLink],
   template: `
     <section class="card usage" aria-labelledby="usage-h">
       <h2 id="usage-h">Usage</h2>
@@ -33,13 +35,11 @@ export function formatAmount(value: number, unit: string): string {
           <p class="muted">Recharge to start tracking your data, calls and SMS.</p>
         } @else {
           <ul class="meters">
-            @for (m of u.meters; track m.kind) {
+            @for (m of u.meters; track m.kind + m.period) {
               <li>
                 <div class="meter-head">
                   <span class="name">{{ m.label }}</span>
-                  <span class="period muted small">{{
-                    m.period === 'today' ? 'today' : 'this pack'
-                  }}</span>
+                  <span class="period muted small">{{ periodLabel(m) }}</span>
                   <span class="figures">{{ figures(m) }}</span>
                 </div>
                 @if (m.limit) {
@@ -64,7 +64,10 @@ export function formatAmount(value: number, unit: string): string {
               </li>
             }
           </ul>
-          <p class="muted small">You get an SMS and e-mail at 80% and 100% of each allowance.</p>
+          <p class="muted small">
+            You get an SMS and e-mail at 80% and 100% of each allowance.
+            <a routerLink="/addons">Add data</a> · <a routerLink="/usage">Usage history</a>
+          </p>
           @if (u.can_simulate) {
             <div class="simulate">
               <span class="small">Demo: add usage</span>
@@ -171,6 +174,11 @@ export class UsageMetersComponent {
   protected figures(m: Meter): string {
     if (m.limit === null) return `${formatAmount(m.used, m.unit)} · unlimited`;
     return `${formatAmount(m.used, m.unit)} of ${formatAmount(m.limit, m.unit)}`;
+  }
+
+  protected periodLabel(m: Meter): string {
+    if (m.period === 'today') return 'today';
+    return m.period === 'addon' ? 'until the pack ends' : 'this pack';
   }
 
   protected included(u: Usage, kind: UsageKind): boolean {
