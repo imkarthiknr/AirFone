@@ -26,6 +26,7 @@ import { LogoComponent } from '../shared/logo.component';
           <a routerLink="/admin/billing" routerLinkActive="active">Bill generation</a>
           <a routerLink="/admin/feedback" routerLinkActive="active">Feedback</a>
           <a routerLink="/admin/outbox" routerLinkActive="active">Outbox</a>
+          <a routerLink="/admin/security" routerLinkActive="active">Security log</a>
           <a routerLink="/admin/profile" routerLinkActive="active">Profile</a>
         </nav>
         <div class="who">

@@ -3,7 +3,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { safeReturnUrl } from '../../core/auth/guards';
-import { errorMessage } from '../../core/http-error';
+import { errorMessage, fieldErrors } from '../../core/http-error';
 import { MetaService } from '../../core/services/meta.service';
 import { FieldErrorComponent } from '../../shared/field-error.component';
 import { LogoComponent } from '../../shared/logo.component';
@@ -31,6 +31,23 @@ import { LogoComponent } from '../../shared/logo.component';
           />
           <app-field-error [control]="form.controls.password" />
         </div>
+        @if (needsCode()) {
+          <div class="field">
+            <label for="code">Authenticator code</label>
+            <input
+              id="code"
+              formControlName="code"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              placeholder="123456"
+              aria-describedby="code-help"
+            />
+            <p id="code-help" class="muted small">
+              The 6-digit code from your authenticator app. Lost your phone? Enter one of your
+              recovery codes instead.
+            </p>
+          </div>
+        }
         @if (error(); as e) {
           <p class="alert error" role="alert">{{ e }}</p>
         }
@@ -79,13 +96,16 @@ export class AdminLoginComponent {
   protected readonly demoAdmin = computed(() => this.meta.meta()?.demo_admin ?? null);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** True once the password checked out and the account has two-step sign-in on. */
+  protected readonly needsCode = signal(false);
   protected readonly form = inject(NonNullableFormBuilder).group({
     username: ['', Validators.required],
     password: ['', Validators.required],
+    code: [''],
   });
 
   protected tryDemo(username: string, password: string): void {
-    this.form.setValue({ username, password });
+    this.form.patchValue({ username, password, code: '' });
     this.submit();
   }
 
@@ -94,13 +114,24 @@ export class AdminLoginComponent {
       this.form.markAllAsTouched();
       return;
     }
-    const { username, password } = this.form.getRawValue();
+    const { username, password, code } = this.form.getRawValue();
+    if (this.needsCode() && !code.trim()) {
+      this.error.set('Enter the code from your authenticator app.');
+      return;
+    }
     this.busy.set(true);
     this.error.set(null);
-    this.auth.adminLogin(username, password).subscribe({
+    this.auth.adminLogin(username, password, code.trim() || undefined).subscribe({
       next: () => this.router.navigateByUrl(safeReturnUrl(this.returnUrl(), '/admin')),
       error: (err) => {
         this.busy.set(false);
+        if (fieldErrors(err)['code'] === 'required') {
+          // Right password; this admin uses two-step sign-in. Ask for the code.
+          this.needsCode.set(true);
+          this.error.set(null);
+          setTimeout(() => document.getElementById('code')?.focus());
+          return;
+        }
         this.error.set(errorMessage(err));
       },
     });

@@ -19,7 +19,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.services import lifecycle, notifications
+from app.core.config import get_settings
+from app.services import audit, lifecycle, notifications, sessions
 
 _LOCK_NAME = "airfone_jobs"
 _LOCK_KEY = 0x41_49_52_46  # "AIRF": any fixed 64-bit number works for pg advisory locks
@@ -34,6 +35,7 @@ class JobsReport:
     reminders: int = 0
     emails_retried: int = 0
     demo_reset: bool = False
+    records_purged: int = 0
 
 
 @contextmanager
@@ -85,4 +87,6 @@ def run_all(db: Session, *, reset_demo: bool = False) -> JobsReport:
             r.reminders,
         )
         report.emails_retried = notifications.retry_failed(db)
+        days = get_settings().audit_retention_days
+        report.records_purged = audit.purge_older_than(db, days) + sessions.purge(db, days)
         return report

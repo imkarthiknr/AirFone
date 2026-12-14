@@ -1,6 +1,7 @@
-"""bcrypt password hashing and JWT tokens (access tokens + password-reset tokens)."""
+"""bcrypt password hashing, JWT tokens (access + password reset) and opaque refresh tokens."""
 
 import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -39,15 +40,33 @@ def _decode(token: str) -> dict | None:
         return None
 
 
-def create_access_token(subject: str, role: Role) -> str:
-    return _encode({"sub": subject, "role": role}, get_settings().access_token_expire_minutes)
+def create_access_token(subject: str, role: Role, session_id: int) -> str:
+    """A short-lived token tied to one signed-in session (`sid`), so signing out ends it."""
+    return _encode(
+        {"sub": subject, "role": role, "sid": session_id},
+        get_settings().access_token_expire_minutes,
+    )
 
 
-def decode_access_token(token: str) -> tuple[str, Role] | None:
+def decode_access_token(token: str) -> tuple[str, Role, int] | None:
+    """Return (subject, role, session id) for a valid access token."""
     payload = _decode(token)
     if not payload or payload.get("role") not in ("customer", "admin") or "sub" not in payload:
         return None
-    return str(payload["sub"]), payload["role"]
+    sid = payload.get("sid")
+    if not isinstance(sid, int):
+        return None
+    return str(payload["sub"]), payload["role"], sid
+
+
+def new_refresh_token() -> str:
+    """An opaque random token. Only its hash is stored, like a password."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> str:
+    # The token is 256 random bits, so a fast hash is enough (no salt or bcrypt needed).
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _fingerprint(password_hash: str) -> str:

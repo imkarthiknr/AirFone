@@ -226,7 +226,7 @@ def test_meta_hides_demo_logins_outside_demo_mode(client):
     from app.core.config import get_settings
 
     assert client.get("/api/v1/meta").json() == {
-        "version": "2.3.0",
+        "version": "2.4.0",
         "demo_mode": False,
         "persistent_storage": get_settings().persistent_storage,
         "sentry_dsn": None,

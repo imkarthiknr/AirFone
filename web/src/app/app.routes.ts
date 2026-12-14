@@ -73,6 +73,14 @@ export const routes: Routes = [
           import('./pages/admin/admin-feedback.component').then((m) => m.AdminFeedbackComponent),
       },
       {
+        path: 'security',
+        title: 'Security log · AirFone admin',
+        loadComponent: () =>
+          import('./pages/admin/admin-security-log.component').then(
+            (m) => m.AdminSecurityLogComponent,
+          ),
+      },
+      {
         path: 'outbox',
         title: 'Outbox · AirFone admin',
         loadComponent: () =>

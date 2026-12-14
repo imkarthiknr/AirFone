@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -71,6 +72,9 @@ class Customer(Base):
     auto_renew: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     autopay_card_brand: Mapped[str | None] = mapped_column(String(20))
     autopay_card_last4: Mapped[str | None] = mapped_column(String(4))
+    # Brute-force protection: wrong passwords in a row, and when a lock-out ends.
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     bills: Mapped[list[Bill]] = relationship(
@@ -87,7 +91,21 @@ class Admin(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(50), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Two-step sign-in with an authenticator app (TOTP, RFC 6238). The secret is set when
+    # setup starts and only counts once a code from it is confirmed (totp_enabled).
+    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Last accepted 30-second step, so one code can't be used twice.
+    totp_last_step: Mapped[int | None] = mapped_column(Integer)
+    # SHA-256 hashes of unused one-time recovery codes, one per line.
+    totp_recovery_hashes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    @property
+    def recovery_codes_left(self) -> int:
+        return len((self.totp_recovery_hashes or "").split())
 
 
 class Plan(Base):
@@ -239,3 +257,48 @@ class UsageAlert(Base):
     period: Mapped[str] = mapped_column(String(10))
     threshold: Mapped[int] = mapped_column(Integer)  # percent: 80 or 100
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuthSession(Base):
+    """One signed-in device. Its refresh token rotates on every use; only hashes are stored.
+
+    `previous_hash` is the token it replaced. Seeing that one again means the token was copied
+    and used elsewhere, so the session is revoked (refresh-token reuse detection).
+    """
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subject_type: Mapped[str] = mapped_column(String(10))  # "customer" or "admin"
+    subject_id: Mapped[int] = mapped_column(Integer)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    previous_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    user_agent: Mapped[str] = mapped_column(String(120), default="")
+    ip: Mapped[str] = mapped_column(String(45), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_auth_sessions_subject", "subject_type", "subject_id"),)
+
+
+class AuditEvent(Base):
+    """Security-relevant events: sign-ins, lock-outs, password and two-step changes."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    actor_type: Mapped[str] = mapped_column(String(10))  # customer, admin or anonymous
+    actor_id: Mapped[int | None] = mapped_column(Integer)
+    # Who it was, as a person reads it: a mobile number or an admin username. Only set for
+    # real accounts, so a mistyped password in the username box is never stored.
+    actor_label: Mapped[str] = mapped_column(String(50), default="")
+    ip: Mapped[str] = mapped_column(String(45), default="")
+    user_agent: Mapped[str] = mapped_column(String(120), default="")
+    detail: Mapped[str] = mapped_column(String(200), default="")

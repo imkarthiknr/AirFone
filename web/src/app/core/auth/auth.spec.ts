@@ -11,6 +11,7 @@ describe('auth', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
     TestBed.configureTestingModule({
       providers: [
@@ -30,10 +31,13 @@ describe('auth', () => {
     http.expectOne('/api/v1/auth/login').flush({ access_token: 'tok', role: 'customer' });
   };
 
-  it('stores the session and attaches the bearer token to API calls only', () => {
+  it('keeps the token in memory only and attaches it to API calls only', () => {
     loginCustomer();
     expect(auth.isCustomer()).toBe(true);
-    expect(JSON.parse(sessionStorage.getItem('airfone.session')!).label).toBe('9000000001');
+    expect(auth.label()).toBe('9000000001');
+    // Storage only says "signed in before"; the token itself is never written there.
+    expect(localStorage.getItem('airfone.signedIn')).toBe('customer');
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('tok');
 
     const client = TestBed.inject(HttpClient);
     client.get('/api/v1/me').subscribe();
@@ -44,15 +48,70 @@ describe('auth', () => {
     );
   });
 
-  it('logs out when an authenticated call returns 401', () => {
+  it('refreshes an expired access token once and retries the call', () => {
+    loginCustomer();
+    let body: unknown;
+    TestBed.inject(HttpClient)
+      .get('/api/v1/me')
+      .subscribe((b) => (body = b));
+    http.expectOne('/api/v1/me').flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    const refresh = http.expectOne('/api/v1/auth/refresh');
+    expect(refresh.request.withCredentials).toBe(true);
+    expect(refresh.request.headers.get('X-Requested-With')).toBe('airfone');
+    refresh.flush({ access_token: 'tok2', role: 'customer', label: '9000000001' });
+
+    const retry = http.expectOne('/api/v1/me');
+    expect(retry.request.headers.get('Authorization')).toBe('Bearer tok2');
+    retry.flush({ ok: true });
+    expect(body).toEqual({ ok: true });
+    expect(auth.token()).toBe('tok2');
+  });
+
+  it('signs out when the session has ended on the server', () => {
     loginCustomer();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     TestBed.inject(HttpClient)
       .get('/api/v1/me')
       .subscribe({ error: () => undefined });
     http.expectOne('/api/v1/me').flush(null, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/v1/auth/refresh').flush(null, { status: 401, statusText: 'Unauthorized' });
     expect(auth.role()).toBeNull();
+    expect(localStorage.getItem('airfone.signedIn')).toBeNull();
     expect(navigate).toHaveBeenCalledWith('/login');
+  });
+
+  it('shares one refresh between calls that need it at the same time', () => {
+    auth.refresh().subscribe();
+    auth.refresh().subscribe();
+    http
+      .expectOne('/api/v1/auth/refresh')
+      .flush({ access_token: 't', role: 'admin', label: 'root' });
+    expect(auth.isAdmin()).toBe(true);
+    expect(auth.label()).toBe('root');
+  });
+
+  it('only tries to restore a session when this browser signed in before', async () => {
+    await auth.restore();
+    http.expectNone('/api/v1/auth/refresh');
+
+    localStorage.setItem('airfone.signedIn', 'customer');
+    const done = auth.restore();
+    http
+      .expectOne('/api/v1/auth/refresh')
+      .flush({ access_token: 't', role: 'customer', label: '9000000002' });
+    await done;
+    expect(auth.label()).toBe('9000000002');
+  });
+
+  it('ends the session on the server when signing out', () => {
+    loginCustomer();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    auth.logout();
+    const req = http.expectOne('/api/v1/auth/logout');
+    expect(req.request.headers.get('X-Requested-With')).toBe('airfone');
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    expect(auth.token()).toBeNull();
   });
 
   it('guards route by role', () => {

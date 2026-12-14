@@ -56,7 +56,13 @@ The API reads its settings from environment variables or `api/.env` (see `api/.e
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./airfone.db` | Database URL: `mysql+pymysql://…` for MySQL, or a Postgres URL as Neon or Render give it (`postgresql://…`, the psycopg 3 driver is picked for you) |
 | `SECRET_KEY` | dev placeholder | JWT signing. **Set in every shared environment** |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `120` | Session length |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Access token lifetime. The web app renews it with the refresh cookie |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `14` | How long a customer stays signed in without signing in again |
+| `ADMIN_SESSION_HOURS` | `12` | The same for admins |
+| `COOKIE_SECURE` | `true` | Sends the refresh cookie over HTTPS only. Browsers also accept it on `http://localhost`; set `false` only to run over plain HTTP on another host |
+| `LOCKOUT_THRESHOLD` / `LOCKOUT_MINUTES` | `5` / `15` | Wrong passwords before an account is locked, and for how long |
+| `LOGIN_FAILURES_PER_IP`, `REGISTRATIONS_PER_IP`, `RESET_REQUESTS_PER_IP` | `20`, `10`, `5` | Per-IP limits within `RATE_LIMIT_WINDOW_MINUTES` (`15`). Kept in memory, per instance |
+| `AUDIT_RETENTION_DAYS` | `90` | How long security log entries and ended sessions are kept |
 | `PASSWORD_RESET_EXPIRE_MINUTES` | `30` | Reset link lifetime |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / `admin12345` | First admin, created by the seed when no admin exists |
 | `WEB_BASE_URL` | `http://localhost:4200` | Used to build reset links |
@@ -106,22 +112,22 @@ uv run python -m app.seed [--demo]                     # idempotent
 app/
 ├── main.py              create_app(): CORS, error handler, /api/v1 routers, /health
 ├── api/
-│   ├── deps.py          DbSession, OptionalCustomer, CurrentCustomer, CurrentAdmin
+│   ├── deps.py          DbSession, CurrentPrincipal, OptionalCustomer, CurrentCustomer, CurrentAdmin, ClientInfo
 │   ├── errors.py        ApiError → {"detail": "...", "fields": {...}}
 │   └── routes/          auth · plans · me · feedback · admin
 ├── services/            business logic; no FastAPI imports
-├── core/                config, security, validators
+├── core/                config, security, validators, totp, ratelimit
 ├── models.py · schemas.py · seed.py
 ```
 
 | Area | Endpoints |
 | --- | --- |
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/forgot-password`, `/auth/reset-password` |
+| Auth | `POST /auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/refresh`, `/auth/logout`, `/auth/logout-others`, `/auth/forgot-password`, `/auth/reset-password`, `GET /auth/sessions`, `DELETE /auth/sessions/{id}` |
 | Meta | `GET /meta` (version and, in demo mode, the demo logins) |
 | Plans | `GET /plans?category=` (each plan includes `cost_per_day`, `data_gb_per_day` and `data_gb_total`), `GET /plans/recommend?category=&data_gb_per_day=&calls_min_per_day=&sms_per_day=`, `GET /plans/{id}` |
 | My account | `GET /me` (summary, including a queued pack), `PUT /me/profile`, `POST /me/password`, `GET /me/bills[/{id}]`, `POST /me/recharges` (with `auto_renew`), `PUT /me/auto-renew`, `GET /me/usage`, `POST /me/usage` (demo mode only), `GET /me/recommendation`, `GET/POST /me/tickets`, `GET /me/notifications` |
 | Feedback | `POST /feedback` (signed in or anonymous) |
-| Admin | `GET/PUT /admin/me`, `GET /admin/stats`, `GET /admin/customers`, `GET/PUT/DELETE /admin/customers/{id}`, `GET /admin/customers/{id}/bills`, `POST /admin/customers/{id}/password-reset`, `GET /admin/tickets[/{id}]`, `POST /admin/tickets/{id}/respond`, `GET /admin/billing-report[.csv]`, `GET /admin/feedback`, `GET /admin/notifications`, `POST /admin/jobs/run` |
+| Admin | `GET/PUT /admin/me`, `GET /admin/stats`, `GET /admin/customers`, `GET/PUT/DELETE /admin/customers/{id}`, `GET /admin/customers/{id}/bills`, `POST /admin/customers/{id}/password-reset`, `GET /admin/tickets[/{id}]`, `POST /admin/tickets/{id}/respond`, `GET /admin/billing-report[.csv]`, `GET /admin/feedback`, `GET /admin/notifications`, `POST /admin/jobs/run`, `POST /admin/me/two-step/{setup,confirm,disable}`, `GET /admin/audit-events[/actions]` |
 
 All paths are under `/api/v1`. The full schema is at `/docs` while the API is running.
 
@@ -147,7 +153,7 @@ web/src/app/
 ```
 
 - **Standalone, zoneless, signals** for view state. RxJS handles request streams such as search with `debounceTime` and `switchMap`.
-- **Auth:** `AuthService` keeps `{token, role, label}` in a signal, persisted to `sessionStorage`. `authInterceptor` attaches the bearer token to `/api` calls and signs out on `401`. `customerGuard`, `adminGuard` and `guestGuard` protect routes and preserve `returnUrl`, with local paths only.
+- **Auth:** `AuthService` keeps `{token, role, label}` in a signal, in memory only. `localStorage` holds just a signed-in hint, and an app initializer restores the session from the refresh cookie. `authInterceptor` attaches the bearer token to `/api` calls, sends `X-Requested-With` and the cookie to `/auth/refresh` and `/auth/logout`, and on a `401` refreshes once and retries before signing out. `customerGuard`, `adminGuard` and `guestGuard` protect routes and preserve `returnUrl`, with local paths only.
 - **Forms** are reactive forms with shared validators. `<app-field-error>` renders messages, and `applyServerErrors()` puts API field errors on the right inputs.
 - **Route params and query params** bind to component inputs (`withComponentInputBinding`).
 - **New components use OnPush.** The existing ones keep `ChangeDetectionStrategy.Eager`, which the Angular 22 migration added to preserve their behaviour.
@@ -160,21 +166,25 @@ The route map from the 2020 app is documented at the top of `web/src/app/app.rou
 | Concern | How it's handled |
 | --- | --- |
 | Passwords | bcrypt. Over-long (>72 bytes) passwords rejected. Login timing equalised for unknown users |
-| Sessions | HS256 JWTs carrying `sub` and `role`. Admin and customer tokens are not interchangeable (`403` and `401`) |
+| Sessions | 15-minute HS256 JWTs carrying `sub`, `role` and `sid`, the server-side session. Admin and customer tokens are not interchangeable (`403` and `401`). Ending a session stops its access token at once |
+| Refresh tokens | Opaque, stored as SHA-256 hashes, sent in an `httpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/api/v1/auth`, and rotated on every use. Reusing an old one ends the session, with 30 seconds of grace for two tabs refreshing together. The cookie endpoints also require `X-Requested-With`, which a cross-site form can't send |
+| Brute force | 5 wrong passwords lock the account for 15 minutes. Failed logins, sign-ups and reset requests are limited per IP. Demo accounts are exempt in demo mode |
+| Two-step sign-in | TOTP for admins, with ±30 s drift, no code used twice, and 8 hashed single-use recovery codes. Turning it off needs the password and a code |
+| Security log | `audit_events` records security events with IP and device, kept for `AUDIT_RETENTION_DAYS` |
 | Password reset | Signed token with a fingerprint of the current hash, so it is single-use and expires. `forgot-password` always returns `202`, so accounts can't be probed |
 | Payments | Card number and CVV are validated, never stored. Only brand and last four digits are kept |
 | Aadhaar | Verhoeff-validated. Only the last four digits are stored and shown masked |
 | SQL | ORM with bound parameters only. `LIKE` wildcards are escaped in search |
 | Secrets | Environment variables only. `.env` is gitignored |
-| Web | Single origin via proxy. nginx sets `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` |
+| Web | Single origin via proxy. The API sets `Content-Security-Policy` (scripts from the app's own origin plus the hash of the build's one inline script), `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, and HSTS on HTTPS. CI audits Python and npm dependencies |
 
 ## Testing
 
 ```bash
-cd api && uv run pytest                    # 91 tests on SQLite
+cd api && uv run pytest                    # 120 tests on SQLite
 TEST_DATABASE_URL=mysql+pymysql://airfone:airfone@127.0.0.1:3306/airfone_test uv run pytest
 TEST_DATABASE_URL=postgresql://airfone:airfone@127.0.0.1:5432/airfone_test uv run pytest
-cd web && npm test                         # 30 Vitest tests
+cd web && npm test                         # 35 Vitest tests
 cd web && npx playwright install chromium && npm run e2e   # 4 end-to-end journeys
 ```
 
@@ -187,6 +197,7 @@ cd web && npx playwright install chromium && npm run e2e   # 4 end-to-end journe
 | `api/tests/test_validators.py`, `test_migrations_and_seed.py` | Verhoeff/Luhn/brand; migrations match models; seed idempotent |
 | `api/tests/test_observability.py` | Request IDs (kept, replaced, exposed to the browser), JSON logs, the access log's route and level, 500s that carry the request ID, readiness, business counters, Sentry scrubbing |
 | `api/tests/test_jobs_and_storage.py` | Provider database URLs, the jobs endpoint and its token, nightly demo reset that keeps real sign-ups, reserved demo e-mails, the jobs lock (also across connections on Postgres and MySQL), e-mail retries with backoff |
+| `api/tests/test_security.py` | Refresh cookie flags, rotation, reuse detection and the two-tab grace, CSRF header, sign-out, the devices list, password change and reset ending sessions, lockout, per-IP limits, admin two-step and recovery codes, the security log and its purge, security headers |
 | `web/**/*.spec.ts` | Validators, error mapping, auth (interceptor, guards, 401 logout, safe redirects), register, recharge, plans, admin tickets |
 | `web/e2e/journeys.spec.ts` | Register → login → recharge (decline, then success) → bills; complaint raised → admin reply → customer sees it; admin search, update and billing CSV; guards and 404 |
 
@@ -210,9 +221,10 @@ Playwright starts the API itself (`web/e2e/start-api.sh`: a fresh SQLite databas
 | API · MySQL 8.4 | Migrate, `alembic check`, seed, then the full pytest suite on MySQL |
 | API · Postgres 17 | The same on Postgres, from a plain `postgresql://` URL, seeding twice to prove it is idempotent |
 | Web | Prettier, e2e type-check, Vitest, production build |
+| Dependency audit | `pip-audit` on the locked Python dependencies, `npm audit` on the web app's production dependencies |
 | End-to-end | Playwright against the real API and web app |
 | Docker | `docker compose up --build --wait` (MySQL + API + nginx). Smoke tests cover the SPA, plans, customer login, a recharge, admin stats and a restart |
-| Render image | Builds the root `Dockerfile` and runs it as Render does (`PORT=10000`, demo mode). Smoke tests cover the SPA and a deep link, `/meta`, usage and alerts, the best plan and the demo password lock, readiness, request IDs and the JSON access log |
+| Render image | Builds the root `Dockerfile` and runs it as Render does (`PORT=10000`, demo mode). Smoke tests cover the SPA and a deep link, `/meta`, usage and alerts, the best plan and the demo password lock, readiness, request IDs and the JSON access log, then security headers, the refresh cookie, rotation and sign-out |
 
 ## Hosting on Render
 

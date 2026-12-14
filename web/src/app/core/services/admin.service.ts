@@ -3,7 +3,9 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URL } from '../api';
 import {
+  AdminProfile,
   AdminStats,
+  AuditEvent,
   AdminTicket,
   Bill,
   BillingReport,
@@ -13,6 +15,7 @@ import {
   Notification,
   Page,
   PlanCategory,
+  TwoStepSetup,
 } from '../models';
 
 function params(values: Record<string, string | number | null | undefined>): HttpParams {
@@ -29,16 +32,16 @@ export class AdminService {
   private readonly api = inject(API_URL);
   private readonly base = `${this.api}/admin`;
 
-  me(): Observable<{ id: number; username: string }> {
-    return this.http.get<{ id: number; username: string }>(`${this.base}/me`);
+  me(): Observable<AdminProfile> {
+    return this.http.get<AdminProfile>(`${this.base}/me`);
   }
 
   updateMe(data: {
     username: string;
     current_password: string;
     new_password: string | null;
-  }): Observable<{ id: number; username: string }> {
-    return this.http.put<{ id: number; username: string }>(`${this.base}/me`, data);
+  }): Observable<AdminProfile> {
+    return this.http.put<AdminProfile>(`${this.base}/me`, data);
   }
 
   /** Run auto-renewals and expiry reminders now instead of waiting for the hourly run. */
@@ -117,6 +120,39 @@ export class AdminService {
   notifications(page: number): Observable<Page<Notification>> {
     return this.http.get<Page<Notification>>(`${this.base}/notifications`, {
       params: params({ page }),
+    });
+  }
+
+  // ---- two-step sign-in ----
+
+  startTwoStep(): Observable<TwoStepSetup> {
+    return this.http.post<TwoStepSetup>(`${this.base}/me/two-step/setup`, null);
+  }
+
+  confirmTwoStep(code: string): Observable<{ recovery_codes: string[] }> {
+    return this.http.post<{ recovery_codes: string[] }>(`${this.base}/me/two-step/confirm`, {
+      code,
+    });
+  }
+
+  disableTwoStep(password: string, code: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/me/two-step/disable`, { password, code });
+  }
+
+  // ---- security log ----
+
+  auditActions(): Observable<Record<string, string>> {
+    return this.http.get<Record<string, string>>(`${this.base}/audit-events/actions`);
+  }
+
+  auditEvents(q: {
+    action?: string | null;
+    actor?: string;
+    page: number;
+    size?: number;
+  }): Observable<Page<AuditEvent>> {
+    return this.http.get<Page<AuditEvent>>(`${this.base}/audit-events`, {
+      params: params({ action: q.action, actor: q.actor, page: q.page, size: q.size ?? 25 }),
     });
   }
 }

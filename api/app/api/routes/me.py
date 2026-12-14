@@ -3,7 +3,7 @@
 from fastapi import APIRouter, status
 from sqlalchemy import select
 
-from app.api.deps import CurrentCustomer, DbSession
+from app.api.deps import ClientInfo, CurrentCustomer, CurrentPrincipal, DbSession
 from app.api.errors import ApiError
 from app.api.routes.plans import recommendation_read
 from app.core import demo
@@ -44,10 +44,24 @@ def update_profile(data: CustomerProfileUpdate, customer: CurrentCustomer, db: D
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
-def change_password(data: ChangePassword, customer: CurrentCustomer, db: DbSession) -> None:
+def change_password(
+    data: ChangePassword,
+    customer: CurrentCustomer,
+    principal: CurrentPrincipal,
+    db: DbSession,
+    client: ClientInfo,
+) -> None:
+    """Change the password. Every other signed-in device is signed out."""
     if demo.is_protected_customer(customer.mobile_no):
         raise ApiError(403, demo.LOCKED_MESSAGE)
-    if not customers.change_password(db, customer, data.current_password, data.new_password):
+    if not customers.change_password(
+        db,
+        customer,
+        data.current_password,
+        data.new_password,
+        client,
+        keep_session=principal.session_id,
+    ):
         raise ApiError(400, "Current password is incorrect.", {"current_password": "Incorrect."})
 
 

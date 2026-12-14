@@ -41,6 +41,10 @@ class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
     role: str
+    # Who is signed in, for the app's header: a mobile number or an admin username.
+    label: str = ""
+    # Seconds until the access token expires; the app refreshes it shortly before.
+    expires_in: int = 0
 
 
 class CustomerLogin(BaseModel):
@@ -51,6 +55,8 @@ class CustomerLogin(BaseModel):
 class AdminLogin(BaseModel):
     username: str = Field(min_length=1, max_length=50)
     password: str = Field(min_length=1, max_length=200)
+    # The 6-digit authenticator code, or a recovery code, when two-step sign-in is on.
+    code: str | None = Field(default=None, max_length=20)
 
 
 class ForgotPassword(BaseModel):
@@ -382,6 +388,8 @@ class NotificationRead(ORM):
 class AdminRead(ORM):
     id: int
     username: str
+    totp_enabled: bool = False
+    recovery_codes_left: int = 0
 
 
 class AdminProfileUpdate(BaseModel):
@@ -467,3 +475,51 @@ class AdminStats(BaseModel):
     revenue_this_month: int
     recharges_this_month: int
     feedback_breakdown: dict[str, int]
+
+
+# ---------- sessions, two-step sign-in, audit log ----------
+
+
+class SessionRead(BaseModel):
+    id: int
+    device: str
+    ip: str
+    created_at: datetime
+    last_used_at: datetime
+    current: bool
+
+
+class SignedOut(BaseModel):
+    signed_out: int
+
+
+class TwoStepSetup(BaseModel):
+    secret: str
+    otpauth_uri: str
+    # A PNG QR code of otpauth_uri as a data: URI, ready for an <img>.
+    qr_code: str
+
+
+class TwoStepCode(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+
+
+class TwoStepDisable(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=6, max_length=20)
+
+
+class RecoveryCodes(BaseModel):
+    recovery_codes: list[str]
+
+
+class AuditEventRead(ORM):
+    id: int
+    created_at: datetime
+    action: str
+    actor_type: str
+    actor_label: str
+    ip: str
+    device: str = ""
+    detail: str
+    description: str = ""
