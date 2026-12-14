@@ -125,6 +125,8 @@ test('admin: dashboard, customer search/update and billing report', async ({ pag
   await page.getByPlaceholder('Search name, email or mobile').fill('Leela');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await page.getByRole('link', { name: 'Manage' }).click();
+  // The list's filter is also labelled "Connection type", so wait for the detail page first.
+  await expect(page.getByRole('heading', { name: 'Update customer' })).toBeVisible();
   await page.getByLabel('Connection type').selectOption('postpaid');
   await page.getByRole('button', { name: 'Update' }).click();
   await expect(page.getByRole('status')).toContainText('Customer updated');
