@@ -183,7 +183,7 @@ jobs:
           home=$(curl --fail -s "$base/")
           grep -q '<app-root>' <<<"$home"
           plans=$(curl --fail -s "$base/api/v1/plans")
-          jq -e 'length == 27' <<<"$plans"
+          jq -e 'length == 29' <<<"$plans"
           token=$(curl --fail -s -X POST "$base/api/v1/auth/login" -H 'Content-Type: application/json' \
             -d '{"mobile_no":"9000000001","password":"airfone123"}' | jq -r .access_token)
           plan=$(jq '[.[] | select(.category=="prepaid")][0].id' <<<"$plans")
@@ -199,7 +199,7 @@ jobs:
         run: |
           docker compose restart api
           docker compose up --wait --wait-timeout 120
-          curl --fail -s http://localhost:8080/api/v1/plans | jq -e 'length == 27'
+          curl --fail -s http://localhost:8080/api/v1/plans | jq -e 'length == 29'
       - name: Logs on failure
         if: failure()
         run: docker compose logs
