@@ -29,7 +29,7 @@ from app.schemas import (
     TicketRespond,
 )
 from app.services import admin as svc
-from app.services import billing, customers, lifecycle, support
+from app.services import billing, customers, jobs, support
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -84,9 +84,15 @@ def stats(_: CurrentAdmin, db: DbSession) -> AdminStats:
 
 @router.post("/jobs/run", response_model=JobRunResult)
 def run_jobs(_: CurrentAdmin, db: DbSession) -> JobRunResult:
-    """Run auto-renewals and expiry reminders now (they also run in the background)."""
-    r = lifecycle.run(db)
-    return JobRunResult(renewed=r.renewed, renewal_failed=r.renewal_failed, reminders=r.reminders)
+    """Run renewals, expiry reminders and e-mail retries now (they also run on a schedule)."""
+    r = jobs.run_all(db)
+    return JobRunResult(
+        ran=r.ran,
+        renewed=r.renewed,
+        renewal_failed=r.renewal_failed,
+        reminders=r.reminders,
+        emails_retried=r.emails_retried,
+    )
 
 
 def _guard_demo_customer(customer: Customer) -> None:

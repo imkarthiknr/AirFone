@@ -52,7 +52,14 @@ import { FieldErrorComponent } from '../../shared/field-error.component';
         @if (demoAccounts().length) {
           <section class="demo" aria-labelledby="demo-h">
             <h2 id="demo-h">Try a demo account</h2>
-            <p class="muted small">One tap signs you in. Changes reset when the server restarts.</p>
+            <p class="muted small">
+              One tap signs you in.
+              {{
+                meta.persistent()
+                  ? 'Demo accounts reset every night.'
+                  : 'Changes reset when the server restarts.'
+              }}
+            </p>
             <div class="demo-buttons">
               @for (a of demoAccounts(); track a.mobile_no) {
                 <button
@@ -103,7 +110,7 @@ export class LoginComponent {
   readonly returnUrl = input<string | undefined>(undefined);
   readonly mobile = input<string | undefined>(undefined);
 
-  private readonly meta = inject(MetaService);
+  protected readonly meta = inject(MetaService);
   protected readonly demoAccounts = computed(() => this.meta.meta()?.demo_accounts ?? []);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);

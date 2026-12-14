@@ -12,10 +12,10 @@ import random
 import sys
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.core.config import get_settings
-from app.core.demo import DEMO_PASSWORD
+from app.core.demo import DEMO_EMAILS, DEMO_MOBILES, DEMO_PASSWORD
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models import (
@@ -132,7 +132,9 @@ def seed_admin(db) -> str | None:
 
 
 def seed_demo(db) -> int:
-    if db.scalar(select(func.count(Customer.id))):
+    # Keyed on the demo numbers, not "no customers yet": with a lasting database, real
+    # sign-ups live alongside the demo accounts.
+    if db.scalar(select(func.count(Customer.id)).where(Customer.mobile_no.in_(DEMO_MOBILES))):
         return 0
     plans = {(p.category, p.price): p for p in db.scalars(select(Plan)).all()}
     today = date.today()
@@ -179,7 +181,9 @@ def seed_demo(db) -> int:
                 db.flush()
                 _seed_usage(db, bill, daily, random.Random(c.id))
     db.flush()
-    customers = db.scalars(select(Customer).order_by(Customer.id)).all()
+    customers = db.scalars(
+        select(Customer).where(Customer.mobile_no.in_(DEMO_MOBILES)).order_by(Customer.mobile_no)
+    ).all()
     db.add_all(
         [
             Ticket(
@@ -226,6 +230,19 @@ def seed_demo(db) -> int:
     )
     db.commit()
     return len(DEMO_CUSTOMERS)
+
+
+def reset_demo_data(db) -> int:
+    """Put the shared demo accounts back to their starting state; leave everyone else alone.
+
+    Their bills, usage, complaints and messages go with them (cascades), along with the seeded
+    feedback, then they are seeded afresh with packs dated relative to today.
+    """
+    db.execute(delete(Customer).where(Customer.mobile_no.in_(DEMO_MOBILES)))
+    db.execute(delete(Feedback).where(Feedback.email.in_(DEMO_EMAILS)))
+    db.commit()
+    db.expire_all()
+    return seed_demo(db)
 
 
 def main(argv: list[str]) -> None:

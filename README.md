@@ -11,7 +11,7 @@ AirFone is a fictional mobile network operator. This repository is its **custome
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/imkarthiknr/AirFone)
 
-**Live demo:** [airfone.onrender.com](https://airfone.onrender.com). It runs on Render's free plan, which sleeps after 15 minutes without visits, so the first page after a quiet spell can take about a minute to load. The button above hosts your own copy the same way. One-tap demo logins are on the login page, payments are simulated, and the data resets whenever the server restarts.
+**Live demo:** [airfone.onrender.com](https://airfone.onrender.com). It runs on Render's free plan, which sleeps after 15 minutes without visits, so the first page after a quiet spell can take about a minute to load. The button above hosts your own copy the same way. One-tap demo logins are on the login page and payments are simulated. Data lives in a free Neon Postgres database, so your own sign-ups are kept, while the shared demo accounts reset every night.
 
 It began as our **Team-4 final project in August 2020** (Angular 10, two Flask services, MySQL). In 2026 it was rebuilt to feature parity with a modern, secure and tested stack. See [What changed from 2020](#what-changed-from-2020) and the [CHANGELOG](CHANGELOG.md).
 
@@ -45,7 +45,9 @@ More screenshots are in [docs/screenshots](docs/screenshots).
 - **Feedback** list, **outbox** of every e-mail and SMS sent, and an **admin profile** page.
 - **Renewals and reminders** run every hour, and an admin can run them on demand.
 
-**Public demo mode** (`DEMO_MODE=true`) adds one-tap demo logins, a "simulate usage" panel to watch the meters and alerts move, and a banner explaining that data resets. The demo accounts can't be locked out or deleted.
+**Public demo mode** (`DEMO_MODE=true`) adds one-tap demo logins, a "simulate usage" panel to watch the meters and alerts move, and a banner explaining what resets. The demo accounts can't be locked out or deleted, and a nightly job puts them back to their starting state.
+
+**Runs while the host sleeps:** renewals, expiry reminders and e-mail retries (with exponential backoff) run hourly from a GitHub Actions schedule that calls a token-protected jobs endpoint, as well as in-process while the app is awake. A database lock (Postgres advisory lock or MySQL named lock) keeps runs from overlapping.
 
 ## Architecture
 
@@ -56,13 +58,13 @@ More screenshots are in [docs/screenshots](docs/screenshots).
                                        └─▶ notifications outbox ──(optional SMTP)──▶ e-mail
 ```
 
-For hosting, the root `Dockerfile` builds one container where FastAPI also serves the built web app, with SQLite. `render.yaml` deploys it to Render; see [Hosting on Render](DEVELOPMENT.md#hosting-on-render).
+For hosting, the root `Dockerfile` builds one container where FastAPI also serves the built web app. `render.yaml` deploys it to Render's free plan with data in a free Neon Postgres database, and a GitHub Actions schedule runs the jobs; see [Hosting on Render](DEVELOPMENT.md#hosting-on-render).
 
 | Layer | Tech | Notes |
 | --- | --- | --- |
 | **web/** | Angular 22 (standalone, signals, zoneless), RxJS, reactive forms | Lazy routes, JWT interceptor, customer/admin route guards, accessible forms |
 | **api/** | FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, bcrypt, PyJWT | One service with separate customer and admin roles. It replaces the original two Flask apps on ports 4003 and 4004 |
-| **db** | MySQL 8.4 (Docker), SQLite (local dev and tests) | Schema managed by migrations. Plans seeded from the original 2020 catalogue |
+| **db** | Postgres (Neon, hosted), MySQL 8.4 (Docker), SQLite (local dev and tests) | Schema managed by migrations and tested on all three in CI. Plans seeded from the original 2020 catalogue |
 
 ## Quick start
 
@@ -128,7 +130,7 @@ AirFone/
 
 | Suite | Command | Count |
 | --- | --- | --- |
-| API (pytest, SQLite; also run on MySQL in CI) | `cd api && uv run pytest` | 56 |
+| API (pytest, SQLite; also run on MySQL and Postgres in CI) | `cd api && uv run pytest` | 74 |
 | Web unit (Vitest) | `cd web && npm test` | 28 |
 | End-to-end (Playwright, real API + web) | `cd web && npm run e2e` | 5 journeys |
 

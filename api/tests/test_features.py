@@ -209,7 +209,13 @@ def test_admin_can_run_jobs_now(client, register, admin_headers, db):
     _recharge(client, headers)
     _age_pack(db, 1)
     res = client.post("/api/v1/admin/jobs/run", headers=admin_headers)
-    assert res.json() == {"renewed": 0, "renewal_failed": 0, "reminders": 1}
+    assert res.json() == {
+        "ran": True,
+        "renewed": 0,
+        "renewal_failed": 0,
+        "reminders": 1,
+        "emails_retried": 0,
+    }
     assert client.post("/api/v1/admin/jobs/run", headers=headers).status_code in (401, 403)
 
 
@@ -217,9 +223,12 @@ def test_admin_can_run_jobs_now(client, register, admin_headers, db):
 
 
 def test_meta_hides_demo_logins_outside_demo_mode(client):
+    from app.core.config import get_settings
+
     assert client.get("/api/v1/meta").json() == {
-        "version": "2.1.0",
+        "version": "2.2.0",
         "demo_mode": False,
+        "persistent_storage": get_settings().persistent_storage,
         "demo_accounts": [],
         "demo_admin": None,
     }

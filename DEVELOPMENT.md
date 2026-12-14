@@ -54,7 +54,7 @@ The API reads its settings from environment variables or `api/.env` (see `api/.e
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | `sqlite:///./airfone.db` | SQLAlchemy URL (`mysql+pymysql://…` for MySQL) |
+| `DATABASE_URL` | `sqlite:///./airfone.db` | Database URL: `mysql+pymysql://…` for MySQL, or a Postgres URL as Neon or Render give it (`postgresql://…`, the psycopg 3 driver is picked for you) |
 | `SECRET_KEY` | dev placeholder | JWT signing. **Set in every shared environment** |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `120` | Session length |
 | `PASSWORD_RESET_EXPIRE_MINUTES` | `30` | Reset link lifetime |
@@ -65,7 +65,9 @@ The API reads its settings from environment variables or `api/.env` (see `api/.e
 | `SEED_DEMO_DATA` | `false` | `python -m app.seed` adds demo customers when `true` (Compose sets it) |
 | `DEMO_MODE` | `false` | Public-demo behaviour: `/meta` lists the demo logins for one-tap sign-in, customers can add simulated usage, and the demo accounts' passwords and the admin profile can't be changed or deleted |
 | `STATIC_DIR` | empty | Folder of the built web app. When set, the API also serves the SPA from the same origin (the root `Dockerfile` sets it) |
-| `JOBS_INTERVAL_MINUTES` | `60` | How often auto-renewals and expiry reminders run, starting at start-up. `0` turns the background run off (tests do this) |
+| `JOBS_INTERVAL_MINUTES` | `60` | How often the in-process loop runs renewals, reminders and e-mail retries while the app is awake, starting at start-up. `0` turns it off (tests do this) |
+| `JOBS_TOKEN` | empty | Shared secret for `POST /api/v1/jobs/run`, called by the scheduled-jobs workflow. Empty turns the endpoint off |
+| `NOTIFICATION_MAX_ATTEMPTS` | `5` | Delivery attempts for an e-mail, with exponential backoff between them |
 | `REMINDER_DAYS` | `[3,1,0]` | Days before a pack ends when a reminder is sent |
 | `RENDER_EXTERNAL_URL` | set by Render | Used as `WEB_BASE_URL` when that isn't set, so reset links point at the hosted app |
 
@@ -83,7 +85,7 @@ uv run python -m app.seed [--demo]                     # idempotent
 
 **Tables:** `customers`, `admins`, `plans`, `payments`, `bills`, `tickets`, `feedback`, `notifications`.
 
-- Enums are stored as short strings, which keeps them portable across SQLite and MySQL.
+- Enums are stored as short strings, which keeps them portable across SQLite, MySQL and Postgres.
 - `bills` snapshots the plan name, benefits and price, so later plan edits never rewrite history.
 - The plan catalogue in `app/seed.py` is the original 2020 one, cleaned up.
 - Demo customers `9000000001`–`9000000005` are fictional, with password `airfone123`.
@@ -161,8 +163,9 @@ The route map from the 2020 app is documented at the top of `web/src/app/app.rou
 ## Testing
 
 ```bash
-cd api && uv run pytest                    # 41 tests on SQLite
+cd api && uv run pytest                    # 74 tests on SQLite
 TEST_DATABASE_URL=mysql+pymysql://airfone:airfone@127.0.0.1:3306/airfone_test uv run pytest
+TEST_DATABASE_URL=postgresql://airfone:airfone@127.0.0.1:5432/airfone_test uv run pytest
 cd web && npm test                         # 20 Vitest tests
 cd web && npx playwright install chromium && npm run e2e   # 4 end-to-end journeys
 ```
@@ -174,6 +177,7 @@ cd web && npx playwright install chromium && npm run e2e   # 4 end-to-end journe
 | `api/tests/test_support.py` | Ticket assignment balancing, feedback (anonymous and linked), customer inbox |
 | `api/tests/test_admin.py` | Customer search, filter, update, deactivate, delete; reset link; ticket response; billing report and CSV; stats; outbox; admin profile |
 | `api/tests/test_validators.py`, `test_migrations_and_seed.py` | Verhoeff/Luhn/brand; migrations match models; seed idempotent |
+| `api/tests/test_jobs_and_storage.py` | Provider database URLs, the jobs endpoint and its token, nightly demo reset that keeps real sign-ups, reserved demo e-mails, the jobs lock (also across connections on Postgres and MySQL), e-mail retries with backoff |
 | `web/**/*.spec.ts` | Validators, error mapping, auth (interceptor, guards, 401 logout, safe redirects), register, recharge, plans, admin tickets |
 | `web/e2e/journeys.spec.ts` | Register → login → recharge (decline, then success) → bills; complaint raised → admin reply → customer sees it; admin search, update and billing CSV; guards and 404 |
 
@@ -195,6 +199,7 @@ Playwright starts the API itself (`web/e2e/start-api.sh`: a fresh SQLite databas
 | API · lint | `ruff check`, `ruff format --check` |
 | API · SQLite | pytest on Python 3.11 and 3.13 |
 | API · MySQL 8.4 | Migrate, `alembic check`, seed, then the full pytest suite on MySQL |
+| API · Postgres 17 | The same on Postgres, from a plain `postgresql://` URL, seeding twice to prove it is idempotent |
 | Web | Prettier, e2e type-check, Vitest, production build |
 | End-to-end | Playwright against the real API and web app |
 | Docker | `docker compose up --build --wait` (MySQL + API + nginx). Smoke tests cover the SPA, plans, customer login, a recharge, admin stats and a restart |
@@ -202,12 +207,41 @@ Playwright starts the API itself (`web/e2e/start-api.sh`: a fresh SQLite databas
 
 ## Hosting on Render
 
-`render.yaml` is a Render Blueprint for one free Docker web service built from the root `Dockerfile`: FastAPI serves both the API and the built web app, with SQLite on the container's disk. On start the entrypoint migrates and re-seeds, so the demo is always in a known state.
+`render.yaml` is a Render Blueprint for one free Docker web service built from the root `Dockerfile`: FastAPI serves both the API and the built web app. On start the entrypoint runs migrations and seeds what is missing (plans, the first admin and, in demo mode, the demo accounts).
 
-- Free services sleep after 15 minutes without traffic and take about a minute to wake. The disk isn't kept between deploys or restarts, which suits a demo whose data should reset.
-- `SECRET_KEY` is generated by Render. `DEMO_MODE` and `SEED_DEMO_DATA` are on. The admin password is published on the login page in demo mode, which is why demo mode locks the admin profile.
+- Free services sleep after 15 minutes without traffic and take about a minute to wake. Their disk isn't kept between deploys, restarts or sleeps.
+- `SECRET_KEY` and `JOBS_TOKEN` are generated by Render. `DEMO_MODE` and `SEED_DEMO_DATA` are on. The admin password is published on the login page in demo mode, which is why demo mode locks the admin profile.
 - Pushes to `master` redeploy (`autoDeployTrigger: commit`).
-- To keep data, attach a paid disk at `/data` or point `DATABASE_URL` at a managed database (MySQL or Postgres both work with SQLAlchemy; Postgres would need the `psycopg` driver added).
+
+### Lasting data on Neon Postgres (free)
+
+Without `DATABASE_URL` the app uses SQLite on the throwaway disk, so everything resets when the service sleeps. To keep data:
+
+1. Create a free project at [neon.com](https://neon.com) (region close to the Render service, e.g. US West for Oregon). The free plan has 1 GB of storage and scales to zero when idle, with no expiry date.
+2. Copy the **direct** connection string (the host without `-pooler`), e.g. `postgresql://user:password@ep-xxx.us-west-2.aws.neon.tech/neondb?sslmode=require`. The scheduled jobs take a Postgres advisory lock, which needs a direct connection rather than a transaction pooler.
+3. In the Render dashboard, open the service → **Environment** and set `DATABASE_URL` to it. Render redeploys; the entrypoint creates the tables and seeds the demo accounts once.
+
+`postgres://` and `postgresql://` URLs are accepted as given; the app picks the psycopg 3 driver itself. Render's own free Postgres works too, but it is deleted 30 days after creation.
+
+With a lasting database, sign-ups made by visitors are kept, and only the five shared demo accounts are reset (each night, below). Their e-mail addresses are reserved in demo mode so a sign-up can't take one.
+
+### Scheduled jobs
+
+Renewals, expiry reminders and e-mail retries run in three ways, and a lock (a Postgres advisory lock, a MySQL named lock, or an in-process lock for SQLite) makes sure two runs never overlap:
+
+| Trigger | When |
+| --- | --- |
+| In-process loop | Every `JOBS_INTERVAL_MINUTES` (60) while the app is awake, and at start-up |
+| Admin console | **Run now** on the admin dashboard |
+| `.github/workflows/scheduled-jobs.yml` | Every hour, and at 03:07 IST with `reset_demo=true` |
+
+The workflow calls `POST /api/v1/jobs/run` with `Authorization: Bearer <JOBS_TOKEN>`, which also wakes a sleeping instance. To turn it on, copy the `JOBS_TOKEN` value from the Render dashboard into a repository secret named `AIRFONE_JOBS_TOKEN` (Settings → Secrets and variables → Actions). For a copy hosted elsewhere, also set the repository variable `AIRFONE_URL`. Without the secret the workflow does nothing. You can run it by hand from the Actions tab, with an option to reset the demo accounts.
+
+```bash
+curl -X POST -H "Authorization: Bearer $JOBS_TOKEN" "https://airfone.onrender.com/api/v1/jobs/run?reset_demo=false"
+```
+
+When `SMTP_HOST` is set, an e-mail that fails to send stays in the outbox and is retried after 2, 4, 8 and 16 minutes, up to `NOTIFICATION_MAX_ATTEMPTS` (5) attempts in all.
 
 ## Common tasks
 
@@ -243,5 +277,6 @@ cd api && uv run python -c "from app.db.session import SessionLocal; from app.se
 - [x] Hosting: one-container image and a Render Blueprint for a public demo
 - [ ] A real payment gateway (e.g. Razorpay test mode) behind the `payments` service
 - [ ] SMS provider integration behind `notifications._deliver_sms`
+- [x] Lasting data on Postgres (Neon) and scheduled jobs that run while the host sleeps
 - [ ] Daily sales report e-mail for admins
 - [ ] Rate limiting on auth endpoints and an account lockout policy

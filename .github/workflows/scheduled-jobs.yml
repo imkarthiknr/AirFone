@@ -1,0 +1,56 @@
+name: Scheduled jobs
+
+# Free hosts put idle apps to sleep, which pauses AirFone's in-process job loop. This workflow
+# calls the app's jobs endpoint every hour (renewals, expiry reminders, e-mail retries), which
+# also wakes it, and once a night resets the shared demo accounts.
+#
+# Setup (repository Settings → Secrets and variables → Actions):
+#   secret   AIRFONE_JOBS_TOKEN  the same value as JOBS_TOKEN on the server
+#   variable AIRFONE_URL         optional, defaults to https://airfone.onrender.com
+# Without the secret the workflow does nothing and says so. GitHub pauses scheduled
+# workflows in a repository with no activity for 60 days; re-enable it from the Actions tab.
+
+on:
+  schedule:
+    - cron: '7 * * * *' # every hour at :07
+    - cron: '37 21 * * *' # 03:07 IST: nightly demo reset
+  workflow_dispatch:
+    inputs:
+      reset_demo:
+        description: Also reset the demo accounts
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: scheduled-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run AirFone jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AIRFONE_URL: ${{ vars.AIRFONE_URL || 'https://airfone.onrender.com' }}
+      JOBS_TOKEN: ${{ secrets.AIRFONE_JOBS_TOKEN }}
+      RESET_DEMO: ${{ github.event.schedule == '37 21 * * *' || inputs.reset_demo == true }}
+    steps:
+      - name: Skip when not set up
+        if: env.JOBS_TOKEN == ''
+        run: echo "::notice::AIRFONE_JOBS_TOKEN is not set, so there is nothing to run."
+      - name: Wake the app and run the jobs
+        if: env.JOBS_TOKEN != ''
+        run: |
+          # A sleeping free instance takes about a minute to start: wait for /health first.
+          for i in $(seq 1 18); do
+            if curl -fsS --max-time 20 "$AIRFONE_URL/health" > /dev/null; then break; fi
+            echo "Waiting for the app to wake up ($i)..."
+            sleep 10
+          done
+          curl -fsS --max-time 120 --retry 3 --retry-delay 15 --retry-all-errors \
+            -X POST -H "Authorization: Bearer $JOBS_TOKEN" \
+            "$AIRFONE_URL/api/v1/jobs/run?reset_demo=$RESET_DEMO" | tee result.json
+          echo
+          jq -r '"Ran: \(.ran). Renewed \(.renewed), renewal failures \(.renewal_failed), reminders \(.reminders), e-mails retried \(.emails_retried), demo reset \(.demo_reset)."' result.json >> "$GITHUB_STEP_SUMMARY"

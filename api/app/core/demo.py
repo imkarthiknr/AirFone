@@ -9,6 +9,16 @@ from app.core.config import get_settings
 
 DEMO_PASSWORD = "airfone123"
 DEMO_MOBILES = ("9000000001", "9000000002", "9000000003", "9000000004", "9000000005")
+# The seeded demo e-mails (customers and sample feedback), reserved so a sign-up can't take
+# one and block the nightly reset.
+DEMO_EMAILS = (
+    "asha@example.com",
+    "rohan@example.com",
+    "leela@example.com",
+    "imran@example.com",
+    "kavya@example.com",
+    "visitor@example.com",
+)
 
 LOCKED_MESSAGE = (
     "This is a shared demo account, so it can't be changed here. "
@@ -22,3 +32,7 @@ def demo_mode() -> bool:
 
 def is_protected_customer(mobile_no: str) -> bool:
     return demo_mode() and mobile_no in DEMO_MOBILES
+
+
+def is_reserved_email(email: str) -> bool:
+    return demo_mode() and email.strip().lower() in DEMO_EMAILS

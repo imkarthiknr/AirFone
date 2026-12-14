@@ -21,10 +21,15 @@ _DEMO_LOGINS = [
 def meta() -> MetaRead:
     settings = get_settings()
     if not settings.demo_mode:
-        return MetaRead(version=settings.project_version, demo_mode=False)
+        return MetaRead(
+            version=settings.project_version,
+            demo_mode=False,
+            persistent_storage=settings.persistent_storage,
+        )
     return MetaRead(
         version=settings.project_version,
         demo_mode=True,
+        persistent_storage=settings.persistent_storage,
         demo_accounts=[
             DemoAccount(
                 label=label, mobile_no=mobile, password=demo.DEMO_PASSWORD, connection_type=kind

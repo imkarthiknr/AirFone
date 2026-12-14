@@ -43,12 +43,12 @@ def allocate_mobile_number(db: Session) -> str:
         candidate = str(secrets.choice("6789")) + "".join(
             secrets.choice("0123456789") for _ in range(9)
         )
-        if get_by_mobile(db, candidate) is None:
+        if candidate not in demo.DEMO_MOBILES and get_by_mobile(db, candidate) is None:
             return candidate
 
 
 def register(db: Session, data: CustomerRegister) -> Customer:
-    if get_by_email(db, data.email):
+    if demo.is_reserved_email(data.email) or get_by_email(db, data.email):
         raise EmailTakenError
     customer = Customer(
         mobile_no=allocate_mobile_number(db),

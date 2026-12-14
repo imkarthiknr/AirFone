@@ -1,14 +1,19 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { MetaService } from '../core/services/meta.service';
 
-/** A thin notice on the public demo server: data resets and payments are simulated. */
+/** A thin notice on the public demo server: what resets, and that payments are simulated. */
 @Component({
   selector: 'app-demo-banner',
   template: `
     @if (meta.demo()) {
       <p class="demo-banner" role="note">
-        <b>Live demo.</b> Data resets when the server restarts, and payments are simulated: use test
-        card <span class="mono">4242 4242 4242 4242</span>.
+        <b>Live demo.</b>
+        @if (meta.persistent()) {
+          Your own sign-ups are kept, and the demo accounts reset every night.
+        } @else {
+          Data resets when the server restarts.
+        }
+        Payments are simulated: use test card <span class="mono">4242 4242 4242 4242</span>.
       </p>
     }
   `,

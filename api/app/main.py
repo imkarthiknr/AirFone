@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.api.errors import ApiError, api_error_handler
-from app.api.routes import admin, auth, feedback, me, meta, plans
+from app.api.routes import admin, auth, feedback, jobs, me, meta, plans
 from app.core.config import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -20,15 +20,19 @@ log = logging.getLogger("airfone")
 
 def _run_jobs_once() -> None:
     from app.db.session import SessionLocal
-    from app.services import lifecycle
+    from app.services import jobs
 
     with SessionLocal() as db:
-        r = lifecycle.run(db)
+        r = jobs.run_all(db)
+    if not r.ran:
+        log.info("scheduled jobs: skipped, another run is in progress")
+        return
     log.info(
-        "lifecycle jobs: %s renewed, %s renewal failures, %s reminders",
+        "scheduled jobs: %s renewed, %s renewal failures, %s reminders, %s e-mails retried",
         r.renewed,
         r.renewal_failed,
         r.reminders,
+        r.emails_retried,
     )
 
 
@@ -95,7 +99,7 @@ def create_app() -> FastAPI:
         return response
 
     api = APIRouter(prefix="/api/v1")
-    for module in (auth, plans, me, feedback, admin, meta):
+    for module in (auth, plans, me, feedback, admin, meta, jobs):
         api.include_router(module.router)
     app.include_router(api)
 

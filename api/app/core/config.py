@@ -6,15 +6,34 @@ from functools import lru_cache
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_DATABASE_URL = "sqlite:///./airfone.db"
+
+
+def normalize_database_url(url: str) -> str:
+    """Accept the URL a provider hands out and pick the driver this app ships with.
+
+    Neon, Render and Heroku give `postgres://` or `postgresql://` URLs, which SQLAlchemy would
+    map to psycopg2; AirFone uses psycopg 3. An empty value (an unset host variable) falls back
+    to the SQLite default.
+    """
+    url = url.strip()
+    if not url:
+        return DEFAULT_DATABASE_URL
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url.removeprefix(prefix)
+    return url
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     project_title: str = "AirFone API"
-    project_version: str = "2.1.0"
+    project_version: str = "2.2.0"
 
-    # SQLite by default (zero setup); MySQL in Docker: mysql+pymysql://user:pass@db:3306/airfone
-    database_url: str = "sqlite:///./airfone.db"
+    # SQLite by default (zero setup); MySQL in Docker: mysql+pymysql://user:pass@db:3306/airfone;
+    # Postgres for hosting (e.g. Neon): postgresql://user:pass@host/db?sslmode=require.
+    database_url: str = DEFAULT_DATABASE_URL
 
     secret_key: str = Field(default="dev-only-insecure-secret-change-me", min_length=16)
     jwt_algorithm: str = "HS256"
@@ -49,8 +68,23 @@ class Settings(BaseSettings):
 
     # Background job for auto-renewals and expiry reminders. 0 turns it off (tests do that).
     jobs_interval_minutes: int = 60
+    # Shared secret for POST /api/v1/jobs/run, which an outside scheduler (the GitHub Actions
+    # workflow) calls so jobs still run on hosts that sleep. Empty turns the endpoint off.
+    jobs_token: str = ""
+    # Failed e-mails are retried with exponential backoff, up to this many attempts in all.
+    notification_max_attempts: int = 5
     # Days before expiry on which reminders go out.
     reminder_days: list[int] = [3, 1, 0]
+
+    @model_validator(mode="after")
+    def _database_url(self) -> "Settings":
+        self.database_url = normalize_database_url(self.database_url)
+        return self
+
+    @property
+    def persistent_storage(self) -> bool:
+        """False for SQLite, whose file lives on the host's (often throwaway) disk."""
+        return not self.database_url.startswith("sqlite")
 
     @model_validator(mode="after")
     def _hosted_url(self) -> "Settings":

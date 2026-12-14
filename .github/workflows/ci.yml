@@ -72,6 +72,40 @@ jobs:
         env:
           TEST_DATABASE_URL: mysql+pymysql://airfone:airfone@127.0.0.1:3306/airfone
 
+  api-test-postgres:
+    name: API · tests · Postgres 17
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: airfone
+          POSTGRES_USER: airfone
+          POSTGRES_PASSWORD: airfone
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U airfone" --health-interval 5s --health-timeout 5s
+          --health-retries 20
+    env:
+      # The plain postgresql:// form, as Neon and Render hand it out; the app picks the driver.
+      DATABASE_URL: postgresql://airfone:airfone@127.0.0.1:5432/airfone
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - name: Migrations apply cleanly, match the models, and seed (twice, idempotently)
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run python -m app.seed --demo
+          uv run python -m app.seed --demo
+          uv run alembic downgrade base
+      - name: Test suite against Postgres
+        run: uv run pytest
+        env:
+          TEST_DATABASE_URL: postgresql://airfone:airfone@127.0.0.1:5432/airfone
+
   web:
     name: Web · format, unit tests, build
     runs-on: ubuntu-latest

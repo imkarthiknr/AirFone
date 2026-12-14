@@ -179,11 +179,16 @@ export class AdminDashboardComponent {
     this.admin.runJobs().subscribe({
       next: (r) => {
         this.running.set(false);
+        if (!r.ran) {
+          this.toast.show('The jobs are already running. Try again in a minute.', 'info');
+          return;
+        }
         const parts = [
           `${r.renewed} renewed`,
           `${r.reminders} reminder${r.reminders === 1 ? '' : 's'} sent`,
         ];
         if (r.renewal_failed) parts.push(`${r.renewal_failed} could not renew`);
+        if (r.emails_retried) parts.push(`${r.emails_retried} failed e-mails re-sent`);
         this.toast.show(parts.join(', ') + '. See the Outbox for the messages.', 'info');
         this.ngOnInit();
       },
