@@ -201,7 +201,10 @@ test('sign-in security: stays signed in across reloads, devices list, security l
   await page.goto('/profile');
   const devices = page.locator('section', { hasText: "Where you're signed in" });
   await expect(devices.getByText('This device')).toBeVisible();
+  // Sign-out ends the session on the server in the background; wait for it before moving on.
+  const signedOut = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/logout'));
   await page.getByRole('button', { name: 'Log out' }).click();
+  expect((await signedOut).status()).toBe(204);
   await page.goto('/dashboard');
   await expect(page).toHaveURL(/\/login\?returnUrl=%2Fdashboard/);
 
