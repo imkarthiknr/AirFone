@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     project_title: str = "AirFone API"
-    project_version: str = "2.2.0"
+    project_version: str = "2.3.0"
 
     # SQLite by default (zero setup); MySQL in Docker: mysql+pymysql://user:pass@db:3306/airfone;
     # Postgres for hosting (e.g. Neon): postgresql://user:pass@host/db?sslmode=require.
@@ -75,6 +75,22 @@ class Settings(BaseSettings):
     notification_max_attempts: int = 5
     # Days before expiry on which reminders go out.
     reminder_days: list[int] = [3, 1, 0]
+
+    # Observability. All of it is off until configured, so development and tests stay quiet.
+    # "json" writes one JSON object per log line (for a host's log search); "text" is for people.
+    log_format: str = "text"
+    log_level: str = "INFO"
+    # Name of this deployment in Sentry and Grafana, e.g. "production" or "staging".
+    environment: str = "development"
+    # Sentry error tracking for the API. Empty turns it off.
+    sentry_dsn: str = ""
+    # Sentry DSN for the browser app. DSNs are public by design; this one is sent to the web app.
+    sentry_dsn_web: str = ""
+    # Share of requests traced in Sentry (0 to 1). Errors are always reported.
+    sentry_traces_sample_rate: float = Field(default=0.1, ge=0, le=1)
+    # OpenTelemetry traces and metrics go out over OTLP/HTTP when this is set, e.g. to
+    # Grafana Cloud. Auth goes in OTEL_EXPORTER_OTLP_HEADERS, read by the exporter itself.
+    otel_exporter_otlp_endpoint: str = ""
 
     @model_validator(mode="after")
     def _database_url(self) -> "Settings":

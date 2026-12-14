@@ -10,12 +10,23 @@ interface ValidationIssue {
 export function errorMessage(err: unknown): string {
   if (err instanceof HttpErrorResponse) {
     if (err.status === 0) return 'Cannot reach AirFone right now. Check your connection.';
+    if (err.status >= 500) {
+      const ref = requestId(err);
+      const text = 'Something went wrong on our side. Please try again.';
+      return ref ? `${text} If it keeps happening, contact support with reference ${ref}.` : text;
+    }
     const detail = err.error?.detail;
     if (typeof detail === 'string') return detail;
     if (Array.isArray(detail)) return 'Please correct the highlighted fields.';
-    if (err.status >= 500) return 'Something went wrong on our side. Please try again.';
   }
   return 'Something went wrong. Please try again.';
+}
+
+/** The server's ID for the failed request, which support can find in the logs. */
+export function requestId(err: HttpErrorResponse): string | null {
+  const fromBody = err.error?.request_id;
+  if (typeof fromBody === 'string' && fromBody) return fromBody;
+  return err.headers?.get('X-Request-ID') ?? null;
 }
 
 /** Per-field messages from either our `fields` object or FastAPI's 422 `detail` list. */

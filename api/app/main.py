@@ -6,15 +6,19 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError, api_error_handler
 from app.api.routes import admin, auth, feedback, jobs, me, meta, plans
+from app.core import observability
 from app.core.config import get_settings
+from app.db.session import engine, get_db
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+observability.setup_logging(get_settings())
 log = logging.getLogger("airfone")
 
 
@@ -52,6 +56,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
     if task:
         task.cancel()
+    observability.shutdown()
 
 
 def _mount_web_app(app: FastAPI, static_dir: str) -> None:
@@ -76,17 +81,21 @@ def _mount_web_app(app: FastAPI, static_dir: str) -> None:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    observability.setup_sentry(settings)
+    tracing = observability.setup_otel(settings)
     app = FastAPI(
         title=settings.project_title,
         version=settings.project_version,
         description="Telecom self-service: plans, registration, recharge, billing, support, admin.",
         lifespan=lifespan,
+        telemetry=observability.fastapi_telemetry(),
     )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", observability.REQUEST_ID_HEADER],
+        expose_headers=[observability.REQUEST_ID_HEADER],
     )
     app.add_exception_handler(ApiError, api_error_handler)
 
@@ -98,6 +107,9 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "DENY")
         return response
 
+    # Added last so it runs first: every response, CORS and errors included, gets a request ID.
+    app.add_middleware(observability.RequestContextMiddleware)
+
     api = APIRouter(prefix="/api/v1")
     for module in (auth, plans, me, feedback, admin, meta, jobs):
         api.include_router(module.router)
@@ -105,7 +117,21 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["meta"])
     def health() -> dict[str, str]:
+        """Liveness: the process answers. Cheap enough for a probe every few seconds."""
         return {"status": "ok"}
+
+    @app.get("/health/ready", tags=["meta"], response_model=None)
+    def ready(db: Session = Depends(get_db)) -> dict[str, str] | JSONResponse:
+        """Readiness: the database answers too."""
+        try:
+            db.execute(text("SELECT 1"))
+        except Exception:
+            log.exception("readiness check failed")
+            return JSONResponse({"status": "unavailable", "database": "down"}, status_code=503)
+        return {"status": "ok", "database": "up"}
+
+    if tracing:
+        observability.instrument_sql(engine)
 
     if settings.static_dir:
         _mount_web_app(app, settings.static_dir)

@@ -246,6 +246,9 @@ export interface Meta {
   demo_mode: boolean;
   /** True when data is kept in a lasting database (Postgres or MySQL), not a throwaway file. */
   persistent_storage: boolean;
+  /** Sentry DSN for browser error tracking (public by design); null when it is off. */
+  sentry_dsn: string | null;
+  environment: string;
   demo_accounts: DemoAccount[];
   demo_admin: { username: string; password: string } | null;
 }

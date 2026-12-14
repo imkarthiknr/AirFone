@@ -18,6 +18,7 @@ from email.message import EmailMessage
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import observability
 from app.core.config import get_settings
 from app.models import Customer, Notification
 
@@ -63,6 +64,8 @@ def notify(
     if to_email:
         attempted = bool(get_settings().smtp_host)
         delivered = _deliver_email(to_email, subject, body)
+        if attempted:
+            _count_email(delivered, retry=False)
         db.add(
             Notification(
                 customer_id=customer.id if customer else None,
@@ -90,6 +93,10 @@ def notify(
         )
         log.info("sms → %s | %s", customer.mobile_no, subject)
     db.commit()
+
+
+def _count_email(delivered: bool, *, retry: bool) -> None:
+    observability.emails.add(1, {"outcome": "sent" if delivered else "failed", "retry": retry})
 
 
 def _now() -> datetime:
@@ -134,6 +141,7 @@ def retry_failed(db: Session, now: datetime | None = None) -> int:
         n.delivered = _deliver_email(n.recipient, n.subject, n.body)
         n.attempts += 1
         n.last_attempt_at = now
+        _count_email(n.delivered, retry=True)
         sent += n.delivered
         db.commit()
     return sent

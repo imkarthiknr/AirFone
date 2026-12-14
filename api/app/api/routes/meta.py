@@ -25,11 +25,15 @@ def meta() -> MetaRead:
             version=settings.project_version,
             demo_mode=False,
             persistent_storage=settings.persistent_storage,
+            sentry_dsn=settings.sentry_dsn_web or None,
+            environment=settings.environment,
         )
     return MetaRead(
         version=settings.project_version,
         demo_mode=True,
         persistent_storage=settings.persistent_storage,
+        sentry_dsn=settings.sentry_dsn_web or None,
+        environment=settings.environment,
         demo_accounts=[
             DemoAccount(
                 label=label, mobile_no=mobile, password=demo.DEMO_PASSWORD, connection_type=kind

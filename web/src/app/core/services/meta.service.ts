@@ -9,6 +9,8 @@ const OFFLINE: Meta = {
   version: '',
   demo_mode: false,
   persistent_storage: false,
+  sentry_dsn: null,
+  environment: '',
   demo_accounts: [],
   demo_admin: null,
 };

@@ -1,9 +1,16 @@
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
-import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import {
+  ApplicationConfig,
+  ErrorHandler,
+  inject,
+  provideAppInitializer,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
 import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth/auth.interceptor';
+import { Monitoring, MonitoringErrorHandler } from './core/monitoring';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -14,5 +21,8 @@ export const appConfig: ApplicationConfig = {
       withInMemoryScrolling({ scrollPositionRestoration: 'top' }),
     ),
     provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
+    { provide: ErrorHandler, useClass: MonitoringErrorHandler },
+    // Created at start-up so error tracking switches on as soon as /meta arrives.
+    provideAppInitializer(() => void inject(Monitoring)),
   ],
 };

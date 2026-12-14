@@ -24,6 +24,23 @@ services:
       # Shared secret for POST /api/v1/jobs/run. Copy it to the GitHub secret AIRFONE_JOBS_TOKEN.
       - key: JOBS_TOKEN
         generateValue: true
+      # Logs: one JSON object per line, searchable in Render's log explorer.
+      - key: LOG_FORMAT
+        value: json
+      - key: ENVIRONMENT
+        value: production
+      # Optional monitoring, all entered in the dashboard and never committed. Unset means off.
+      # Sentry error tracking for the API, and for the browser (a DSN is public by design):
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_DSN_WEB
+        sync: false
+      # OpenTelemetry traces and metrics, e.g. Grafana Cloud's OTLP endpoint and its
+      # "Authorization=Basic ..." header, from the stack's OpenTelemetry page:
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
       - key: DEMO_MODE
         value: "true"
       - key: SEED_DEMO_DATA
