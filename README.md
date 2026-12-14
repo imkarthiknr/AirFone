@@ -26,13 +26,16 @@ More screenshots are in [docs/screenshots](docs/screenshots).
 ## Features
 
 **Customers**
-- **Plans:** 27 prepaid, postpaid and broadband plans, browsable by category.
+- **Plans:** 29 prepaid, postpaid (including two family plans) and broadband plans, browsable by category.
 - **New connection:** registration with validation (including the Aadhaar checksum and an 18+ age check). A unique 10-digit mobile number is allocated and e-mailed.
 - **Login** by mobile number. **Forgot password** sends a one-time reset link that expires after 30 minutes.
 - **Signed-in devices:** see where you're signed in and sign out any of them. Changing your password signs out the others.
 - **Recharge** through a mock card gateway (Luhn check, expiry and CVV rules, test cards for approve and decline). Plans must match the connection type.
 - **Dashboard** with the current pack, days left, total spent and open complaints. **Bill history** has printable invoices.
 - **Usage meters** for data, calls and SMS against the current pack, with an SMS and e-mail at 80% and 100% of each allowance.
+- **Usage history:** a chart of daily data, calls and SMS for the last 7 or 30 days, with totals, the daily average, the busiest day and a table view.
+- **Data add-ons:** 1, 6, 12 and 50 GB top-ups for the pack in use. Add-on data is used only once the pack's own data runs out, and lasts until the pack ends.
+- **Family plans:** the owner of a Family 699 or Family 999 postpaid pack can invite up to 2 or 3 other postpaid numbers to share its data. Members accept or decline, see whose pack they use, and can leave; the owner sees each person's data use and can remove them.
 - **Best plan for you:** the cheapest plan that covers your last 30 days of usage, and what it would save. **Find my plan** answers the same question for anyone from a few sliders, and up to three plans can be **compared** side by side.
 - **Auto-renew** with the card from your last recharge (only its brand and last four digits are kept), plus **expiry reminders** 3 days and 1 day before a pack ends, and on the day.
 - **Support:** raise complaints, see the assigned agent and read admin replies. **Feedback** with a satisfaction rating.
@@ -88,6 +91,7 @@ Open <http://localhost:8080>.
 | --- | --- | --- |
 | Customer (prepaid) | `9000000001` | `airfone123` |
 | Customer (postpaid / broadband) | `9000000002` / `9000000003` | `airfone123` |
+| Family plan owner / member | `9000000005` / `9000000006` | `airfone123` |
 | Admin | `admin` at `/admin/login` | `admin12345` |
 
 **Test cards:** `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is declined. Use any future expiry date and any CVV. All demo people and data are fictional.
@@ -136,9 +140,9 @@ AirFone/
 
 | Suite | Command | Count |
 | --- | --- | --- |
-| API (pytest, SQLite; also run on MySQL and Postgres in CI) | `cd api && uv run pytest` | 91 |
-| Web unit (Vitest) | `cd web && npm test` | 30 |
-| End-to-end (Playwright, real API + web) | `cd web && npm run e2e` | 5 journeys |
+| API (pytest, SQLite; also run on MySQL and Postgres in CI) | `cd api && uv run pytest` | 130 |
+| Web unit (Vitest) | `cd web && npm test` | 44 |
+| End-to-end (Playwright, real API + web) | `cd web && npm run e2e` | 7 journeys |
 
 CI also checks migrations against MySQL, builds the Docker Compose stack and smoke-tests it through nginx, and builds and smoke-tests the one-container image that Render runs.
 

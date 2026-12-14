@@ -97,12 +97,14 @@ uv run alembic check                                   # fails if models ≠ mig
 uv run python -m app.seed [--demo]                     # idempotent
 ```
 
-**Tables:** `customers`, `admins`, `plans`, `payments`, `bills`, `tickets`, `feedback`, `notifications`.
+**Tables:** `customers`, `admins`, `plans`, `payments`, `bills`, `tickets`, `feedback`, `notifications`, `usage_events`, `addon_packs`, `addon_purchases`, `family_members`, `usage_alerts`, `auth_sessions`, `audit_events`.
 
 - Enums are stored as short strings, which keeps them portable across SQLite, MySQL and Postgres.
 - `bills` snapshots the plan name, benefits and price, so later plan edits never rewrite history.
 - The plan catalogue in `app/seed.py` is the original 2020 one, cleaned up.
-- Demo customers `9000000001`–`9000000005` are fictional, with password `airfone123`.
+- Demo customers `9000000001`–`9000000006` are fictional, with password `airfone123`. `9000000005` owns a Family 999 pack that `9000000006` shares. If only some demo accounts exist (an older database), the seed resets the demo data so they all match.
+- `plans.family_members` is how many other numbers can share a pack (0 for ordinary plans). A family member's usage is stored with their own `customer_id` against the owner's bill, so the owner sees data use per person.
+- Add-on data counts only beyond the pack's own allowance, and add-on alerts are sent once per purchase.
 
 `tests/test_migrations_and_seed.py` upgrades a fresh database, runs `alembic check`, downgrades, and verifies the seed is idempotent.
 
@@ -125,7 +127,7 @@ app/
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/refresh`, `/auth/logout`, `/auth/logout-others`, `/auth/forgot-password`, `/auth/reset-password`, `GET /auth/sessions`, `DELETE /auth/sessions/{id}` |
 | Meta | `GET /meta` (version and, in demo mode, the demo logins) |
 | Plans | `GET /plans?category=` (each plan includes `cost_per_day`, `data_gb_per_day` and `data_gb_total`), `GET /plans/recommend?category=&data_gb_per_day=&calls_min_per_day=&sms_per_day=`, `GET /plans/{id}` |
-| My account | `GET /me` (summary, including a queued pack), `PUT /me/profile`, `POST /me/password`, `GET /me/bills[/{id}]`, `POST /me/recharges` (with `auto_renew`), `PUT /me/auto-renew`, `GET /me/usage`, `POST /me/usage` (demo mode only), `GET /me/recommendation`, `GET/POST /me/tickets`, `GET /me/notifications` |
+| My account | `GET /me` (summary, including a queued pack), `PUT /me/profile`, `POST /me/password`, `GET /me/bills[/{id}]`, `POST /me/recharges` (with `auto_renew`), `PUT /me/auto-renew`, `GET /me/usage`, `POST /me/usage` (demo mode only), `GET /me/recommendation`, `GET /me/usage/history?days=7..90`, `GET/POST /me/addons`, `GET/DELETE /me/family`, `POST /me/family/invites`, `POST /me/family/answer`, `DELETE /me/family/members/{id}`, `GET/POST /me/tickets`, `GET /me/notifications` |
 | Feedback | `POST /feedback` (signed in or anonymous) |
 | Admin | `GET/PUT /admin/me`, `GET /admin/stats`, `GET /admin/customers`, `GET/PUT/DELETE /admin/customers/{id}`, `GET /admin/customers/{id}/bills`, `POST /admin/customers/{id}/password-reset`, `GET /admin/tickets[/{id}]`, `POST /admin/tickets/{id}/respond`, `GET /admin/billing-report[.csv]`, `GET /admin/feedback`, `GET /admin/notifications`, `POST /admin/jobs/run`, `POST /admin/me/two-step/{setup,confirm,disable}`, `GET /admin/audit-events[/actions]` |
 
@@ -148,7 +150,7 @@ Key rules:
 web/src/app/
 ├── core/       models.ts, api.ts (API_URL), http-error.ts, auth/, services/
 ├── layout/     PublicLayoutComponent (header/footer), AdminLayoutComponent (sidebar)
-├── shared/     plan-card, field-error, logo, validators (Verhoeff, Luhn, expiry, age)
+├── shared/     plan-card, card-fields, field-error, logo, validators (Verhoeff, Luhn, expiry, age)
 └── pages/      public/ customer/ admin/  (one lazy-loaded route each)
 ```
 
@@ -181,10 +183,10 @@ The route map from the 2020 app is documented at the top of `web/src/app/app.rou
 ## Testing
 
 ```bash
-cd api && uv run pytest                    # 120 tests on SQLite
+cd api && uv run pytest                    # 130 tests on SQLite
 TEST_DATABASE_URL=mysql+pymysql://airfone:airfone@127.0.0.1:3306/airfone_test uv run pytest
 TEST_DATABASE_URL=postgresql://airfone:airfone@127.0.0.1:5432/airfone_test uv run pytest
-cd web && npm test                         # 35 Vitest tests
+cd web && npm test                         # 44 Vitest tests
 cd web && npx playwright install chromium && npm run e2e   # 4 end-to-end journeys
 ```
 
@@ -324,6 +326,7 @@ cd api && uv run python -c "from app.db.session import SessionLocal; from app.se
 - [x] Usage meters with 80% and 100% alerts, a best-plan recommendation, plan comparison and auto-renew
 - [x] Hosting: one-container image and a Render Blueprint for a public demo
 - [ ] A real payment gateway (e.g. Razorpay test mode) behind the `payments` service
+- [x] Data add-ons, family plans that share one pack, and a daily usage history chart
 - [ ] SMS provider integration behind `notifications._deliver_sms`
 - [x] Lasting data on Postgres (Neon) and scheduled jobs that run while the host sleeps
 - [ ] Daily sales report e-mail for admins
