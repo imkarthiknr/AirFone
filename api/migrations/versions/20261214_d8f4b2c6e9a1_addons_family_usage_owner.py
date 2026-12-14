@@ -97,10 +97,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_family_members_owner_id", table_name="family_members")
+    # Dropping a table drops its indexes. MySQL refuses to drop an index that a
+    # foreign key still needs, so these tables go without dropping indexes first.
     op.drop_table("family_members")
-    op.drop_index("ix_addon_purchases_bill_id", table_name="addon_purchases")
-    op.drop_index("ix_addon_purchases_customer_id", table_name="addon_purchases")
     op.drop_table("addon_purchases")
     op.drop_table("addon_packs")
     with op.batch_alter_table("usage_events") as batch_op:
